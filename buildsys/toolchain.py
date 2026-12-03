@@ -17,7 +17,7 @@ from typing import Any
 from buildlib import tools
 
 from buildsys import fetch
-from buildsys.inventory import inspect_source
+from buildsys.inventory import ICU_EXPECTATION, inspect_source
 from buildsys.lockmodel import write_json_atomic
 
 
@@ -526,6 +526,39 @@ def _elf_interpreter(readobj: str, binary: Path) -> str | None:
     return None
 
 
+def probe_host_tools(triple: str) -> dict[str, dict[str, str]]:
+    required = {
+        "python3": ["--version"],
+        "ruby": ["--version"],
+        "perl": ["-e", "print $^V"],
+        "strip": ["--version"],
+    }
+    if triple.endswith("linux-musl"):
+        required.update({
+            "bash": ["--version"],
+            "make": ["--version"],
+            "patch": ["--version"],
+            "tar": ["--version"],
+            "sha256sum": ["/dev/null"],
+            "nproc": [],
+        })
+    result: dict[str, dict[str, str]] = {}
+    missing: list[str] = []
+    for name, version_args in sorted(required.items()):
+        executable = shutil.which(name)
+        if executable is None:
+            missing.append(name)
+            continue
+        try:
+            version = _output([executable, *version_args]).splitlines()[0]
+        except (ToolchainError, IndexError) as error:
+            raise ToolchainError(f"host tool {name} at {executable} did not report a version: {error}") from error
+        result[name] = {"path": executable, "version": version}
+    if missing:
+        raise ToolchainError(f"missing host build tools for {triple}: {', '.join(missing)}")
+    return result
+
+
 def run_native_probes(root: Path, triple: str, llvm_bin: Path, rust: Path, sysroot: Path | None) -> dict[str, Any]:
     work = root / ".work" / "doctor" / triple
     shutil.rmtree(work, ignore_errors=True)
@@ -640,7 +673,7 @@ def doctor(root: Path, triple: str) -> dict[str, Any]:
         versions["ninja_oracle"] = _output([str(ninja), "--version"])
     except ToolchainError as error:
         versions["ninja_oracle"] = f"unavailable on this host: {error.args[0].splitlines()[0]}"
-    probes: dict[str, Any]
+    host_tools = probe_host_tools(triple)
     probes: dict[str, Any]
     if target_is_native(triple):
         probes = run_native_probes(root, triple, llvm_bin, rust, sysroot)
@@ -665,7 +698,15 @@ def doctor(root: Path, triple: str) -> dict[str, Any]:
         },
         "input_sha256": {name: _sha256_file(path) for name, path in sorted(inputs.items()) if path.is_file()},
         "versions": versions,
+        "host_tools": host_tools,
+        "icu": {
+            **ICU_EXPECTATION,
+            "input": str(inputs.get("icu4c", "")),
+            "input_matches_pin": "icu4c" in inputs and _sha256_file(inputs["icu4c"]) == ICU_EXPECTATION["sha256"],
+        },
         "probes": probes,
     }
+    if not report["icu"]["input_matches_pin"]:
+        raise ToolchainError("ICU input is missing or does not match the WebKit-selected digest")
     write_json_atomic(root / ".work" / "doctor" / f"{triple}.json", report)
     return report
