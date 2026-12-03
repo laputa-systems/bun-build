@@ -87,6 +87,7 @@ COMMAND_SPECS = (
                 "native target",
             ),
             OptionSpec("--jobs", "N", "parallel executor jobs", "2"),
+            OptionSpec("--cache", "MODE", "compiler cache mode", "off"),
         ),
     ),
     CommandSpec(
@@ -175,7 +176,9 @@ def cmd_build(args: argparse.Namespace) -> int:
     except ValueError:
         return fail("--jobs must be a positive integer", 2)
     try:
-        result = bunbuild.build(REPO_ROOT, args.target, jobs)
+        if args.cache not in {None, "off"}:
+            return fail(f"compiler cache mode {args.cache!r} is not yet integrated", 2)
+        result = bunbuild.build(REPO_ROOT, args.target, jobs, args.cache or "off")
     except (bunbuild.BunBuildError, toolchain.ToolchainError, webkit.WebKitError, inventory.InventoryError, fetch.FetchInputsError, InputContractError, OSError) as error:
         return fail(str(error))
     executables = result["executables"]

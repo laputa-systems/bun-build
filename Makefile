@@ -1,6 +1,7 @@
 PYTHON ?= sh bootstrap/buildlib-run --
 TARGET ?= aarch64-apple-darwin
 CASE ?= all
+CACHE ?= off
 
 .PHONY: fetch doctor configure build update-tip test lint clean
 
@@ -14,7 +15,7 @@ configure: fetch
 	$(PYTHON) build.py configure --target $(TARGET)
 
 build: fetch
-	$(PYTHON) build.py build --target $(TARGET) --jobs $(or $(JOBS),2)
+	$(PYTHON) build.py build --target $(TARGET) --jobs $(or $(JOBS),2) --cache $(CACHE)
 
 update-tip:
 	$(PYTHON) build.py update-tip

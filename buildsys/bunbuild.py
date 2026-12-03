@@ -265,6 +265,15 @@ def build_environment(prepared: dict[str, object], triple: str, root: Path) -> d
     return env
 
 
+def offline_wrap(argv: list[str], triple: str) -> list[str]:
+    if not triple.endswith("linux-musl"):
+        return argv
+    unshare = shutil.which("unshare")
+    if unshare is None:
+        raise BunBuildError(f"offline execution for {triple} requires Linux unshare")
+    return [unshare, "-Urn", *argv]
+
+
 def configure(root: Path, triple: str) -> dict[str, object]:
     prepared = prepare_build(root, triple)
     language = prepared["language"]
@@ -290,7 +299,7 @@ def configure(root: Path, triple: str) -> dict[str, object]:
     if "abi" in target:
         args.append(f"--abi={target['abi']}")
     env = build_environment(prepared, triple, root)
-    result = _run_logged(args, cwd=source, env=env, log=build_dir / "configure.log")
+    result = _run_logged(offline_wrap(args, triple), cwd=source, env=env, log=build_dir / "configure.log")
     ninja_file = build_dir / "build.ninja"
     if not ninja_file.is_file():
         raise BunBuildError(f"configure did not produce {ninja_file}")
@@ -337,7 +346,9 @@ def offline_graph(root: Path, triple: str, jobs: int = 2) -> dict[str, object]:
     return {**configured, "offline_log": log, "offline_targets": targets}
 
 
-def build(root: Path, triple: str, jobs: int) -> dict[str, object]:
+def build(root: Path, triple: str, jobs: int, cache: str = "off") -> dict[str, object]:
+    if cache != "off":
+        raise BunBuildError(f"compiler cache mode {cache!r} is not yet integrated")
     configured = configure(root, triple)
     prepared = configured["prepared"]
     assert isinstance(prepared, dict)
@@ -364,7 +375,7 @@ def build(root: Path, triple: str, jobs: int) -> dict[str, object]:
         args.append(f"--abi={target['abi']}")
     env = configured["env"]
     assert isinstance(env, dict)
-    result = _run_logged(args, cwd=source, env=env, log=build_dir / "build.log")
+    result = _run_logged(offline_wrap(args, triple), cwd=source, env=env, log=build_dir / "build.log")
     candidates = sorted(build_dir.glob("bun*"))
     executables = [path for path in candidates if path.is_file() and os.access(path, os.X_OK)]
     if not executables:
