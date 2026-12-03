@@ -641,13 +641,28 @@ def _elf_interpreter(readobj: str, binary: Path) -> str | None:
     return None
 
 
+MACOS_DEPLOYMENT_TARGET = "13.0"
+
+
+def darwin_sdk() -> str:
+    result = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True, capture_output=True, check=False)
+    if result.returncode != 0 or not result.stdout.strip():
+        raise ToolchainError(f"cannot locate the macOS SDK: {result.stderr.strip()}")
+    return result.stdout.strip()
+
+
 def probe_host_tools(triple: str) -> dict[str, dict[str, str]]:
     required = {
         "python3": ["--version"],
         "ruby": ["--version"],
         "perl": ["-e", "print $^V"],
-        "strip": ["--version"],
     }
+    if triple.endswith("apple-darwin"):
+        # cctools strip has no version option; Xcode's build version identifies it and the SDK.
+        required["xcodebuild"] = ["-version"]
+        required["xcrun"] = ["--sdk", "macosx", "--show-sdk-version"]
+    else:
+        required["strip"] = ["--version"]
     if triple.endswith("linux-musl"):
         required.update({
             "bash": ["--version"],
@@ -686,6 +701,8 @@ def run_native_probes(root: Path, triple: str, llvm_bin: Path, rust: Path, sysro
     target_flags = [f"--target={triple}"]
     if sysroot is not None:
         target_flags.append(f"--sysroot={sysroot}")
+    if triple.endswith("apple-darwin"):
+        target_flags += ["-isysroot", darwin_sdk(), f"-mmacosx-version-min={MACOS_DEPLOYMENT_TARGET}"]
     compile_env = dict(os.environ)
     compile_env["PATH"] = f"{llvm_bin}:{rust / 'bin'}:{os.environ.get('PATH', '')}"
 
@@ -740,6 +757,10 @@ def run_native_probes(root: Path, triple: str, llvm_bin: Path, rust: Path, sysro
         "RUSTC": str(rustc),
         "RUSTFLAGS": f"-C linker-plugin-lto -C linker={cxx} -C target-cpu=nehalem" if triple.startswith("x86_64-") else f"-C linker-plugin-lto -C linker={cxx}",
     })
+    if triple.endswith("apple-darwin"):
+        rust_env["SDKROOT"] = darwin_sdk()
+        rust_env["MACOSX_DEPLOYMENT_TARGET"] = MACOS_DEPLOYMENT_TARGET
+        rust_env["RUSTFLAGS"] = f"-C linker={cxx} -C link-arg=-fuse-ld=lld"
     rust_log = _run([
         str(cargo), "build", "--release", "--target", triple,
         "-Zbuild-std=std,panic_abort", "--manifest-path", str(cargo_project / "Cargo.toml"), "--offline",

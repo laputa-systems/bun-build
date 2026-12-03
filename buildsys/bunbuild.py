@@ -277,6 +277,9 @@ def build_environment(prepared: dict[str, object], triple: str, root: Path) -> d
     })
     if prepared["sysroot"] is not None:
         env["LINUX_MUSL_SYSROOT"] = str(prepared["sysroot"])
+    if triple.endswith("apple-darwin"):
+        env["SDKROOT"] = toolchain.darwin_sdk()
+        env["MACOSX_DEPLOYMENT_TARGET"] = toolchain.MACOS_DEPLOYMENT_TARGET
     if prepared.get("icu") is not None:
         env["BUN_ICU_ROOT"] = str(prepared["icu"])
     kache = prepared["kache"]
@@ -337,6 +340,8 @@ def configure(root: Path, triple: str, cache: CacheMode = CacheMode.OFF) -> dict
     ]
     if "abi" in target:
         args.append(f"--abi={target['abi']}")
+    if triple.endswith("apple-darwin"):
+        args.append(f"--osxDeploymentTarget={toolchain.MACOS_DEPLOYMENT_TARGET}")
     env = build_environment(prepared, triple, root)
     result = _run_logged(offline_wrap(args, triple), cwd=source, env=env, log=build_dir / "configure.log")
     ninja_file = build_dir / "build.ninja"

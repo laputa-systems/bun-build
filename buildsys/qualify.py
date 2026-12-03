@@ -96,15 +96,8 @@ def native_flags(triple: str, sysroot: Path | None) -> list[str]:
     if sysroot is not None:
         flags.append(f"--sysroot={sysroot}")
     if triple.endswith("apple-darwin"):
-        flags += ["-isysroot", darwin_sdk(), "-undefined", "dynamic_lookup"]
+        flags += ["-isysroot", toolchain.darwin_sdk(), "-undefined", "dynamic_lookup"]
     return flags
-
-
-def darwin_sdk() -> str:
-    result = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True, capture_output=True, check=False)
-    if result.returncode != 0 or not result.stdout.strip():
-        raise QualificationError(f"cannot locate the macOS SDK: {result.stderr.strip()}")
-    return result.stdout.strip()
 
 
 def build_native_fixtures(root: Path, triple: str, fixtures: Path) -> dict[str, str]:
