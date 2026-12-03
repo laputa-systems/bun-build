@@ -74,14 +74,10 @@ class FunctionalHarnessTest(unittest.TestCase):
 
 
 class BinaryHarnessTest(unittest.TestCase):
-    def test_needed_libraries_are_read_from_readobj_output(self):
-        output = "File: bun\nFormat: elf64-x86-64\nNeededLibraries [\n  libc.so\n  libstdc++.so.6\n]\n"
-        self.assertEqual(qualify.needed_libraries(output), ["libc.so", "libstdc++.so.6"])
-
     def test_wrong_interpreter_foreign_runtime_and_leaked_paths_fail(self):
-        good = {"interpreter": "/lib/ld-musl-x86_64.so.1", "needed": ["libc.so"], "leaked_paths": []}
+        good = {"arch": "x86_64", "pie": True, "stack_nx": True, "rpaths": [], "interpreter": "/lib/ld-musl-x86_64.so.1", "dependencies": ["libc.so"], "leaked_paths": []}
         self.assertEqual(qualify.binary_failures(TRIPLE, good), [])
-        bad = {"interpreter": "/lib64/ld-linux-x86-64.so.2", "needed": ["libc.so", "libgcc_s.so.1"], "leaked_paths": ["/home/builder"]}
+        bad = {**good, "interpreter": "/lib64/ld-linux-x86-64.so.2", "dependencies": ["libc.so", "libgcc_s.so.1"], "leaked_paths": ["/home/builder"]}
         failures = qualify.binary_failures(TRIPLE, bad)
         self.assertEqual(len(failures), 3)
 

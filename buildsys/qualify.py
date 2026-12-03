@@ -10,6 +10,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from buildlib import elf, macho
+
 from buildsys import bunbuild, toolchain
 from buildsys.lockmodel import write_json_atomic
 
@@ -156,30 +158,18 @@ def run_functional(executable: Path, checks: tuple[Check, ...], fixtures: Path, 
     return records, failures
 
 
-def needed_libraries(readobj_output: str) -> list[str]:
-    names: list[str] = []
-    inside = False
-    for line in readobj_output.splitlines():
-        stripped = line.strip()
-        if stripped == "NeededLibraries [":
-            inside = True
-        elif inside and stripped == "]":
-            break
-        elif inside and stripped:
-            names.append(stripped)
-    return sorted(names)
+DARWIN_SYSTEM_PREFIXES = ("/usr/lib/", "/System/Library/")
+MUSL_RUNTIME_PREFIXES = ("libc.", "ld-musl-")
 
 
 def binary_facts(root: Path, triple: str, executable: Path) -> dict[str, object]:
-    llvm_bin = toolchain.owned_tool_bin(root, "llvm", triple)
-    readobj = str(llvm_bin / "llvm-readobj")
-    needed = subprocess.run([readobj, "--needed-libs", str(executable)], text=True, capture_output=True, check=False)
-    facts: dict[str, object] = {"needed": needed_libraries(needed.stdout)}
-    if triple.endswith("linux-musl"):
-        headers = subprocess.run([str(llvm_bin / "llvm-readelf"), "--program-headers", str(executable)], text=True, capture_output=True, check=False)
-        marker = "[Requesting program interpreter: "
-        interpreters = [line.split(marker, 1)[1].rstrip("]").strip() for line in headers.stdout.splitlines() if marker in line]
-        facts["interpreter"] = interpreters[0] if interpreters else None
+    try:
+        if triple.endswith("apple-darwin"):
+            facts: dict[str, object] = dict(macho.inspect(executable))
+        else:
+            facts = dict(elf.inspect(executable))
+    except (macho.MachOError, elf.ELFError) as error:
+        raise QualificationError(f"cannot inspect {executable}: {error}") from error
     contents = executable.read_bytes()
     facts["leaked_paths"] = sorted(
         str(path) for path in {root.resolve(), Path.home().resolve()} if str(path).encode() in contents
@@ -189,16 +179,29 @@ def binary_facts(root: Path, triple: str, executable: Path) -> dict[str, object]
 
 def binary_failures(triple: str, facts: Mapping[str, object]) -> list[str]:
     failures = []
+    arch = triple.split("-", 1)[0]
+    expected_arch = "arm64" if triple.endswith("apple-darwin") else arch
+    if facts.get("arch") != expected_arch:
+        failures.append(f"architecture is {facts.get('arch')!r}, expected {expected_arch!r}")
+    if facts.get("pie") is not True:
+        failures.append("executable is not position independent")
+    dependencies = facts.get("dependencies")
+    assert isinstance(dependencies, list)
+    if facts.get("rpaths"):
+        failures.append(f"executable carries search paths: {facts.get('rpaths')}")
     if triple.endswith("linux-musl"):
-        arch = triple.split("-", 1)[0]
         expected = f"/lib/ld-musl-{arch}.so.1"
         if facts.get("interpreter") != expected:
             failures.append(f"ELF interpreter is {facts.get('interpreter')!r}, expected {expected!r}")
-        needed = facts.get("needed")
-        assert isinstance(needed, list)
-        unexpected = [name for name in needed if not name.startswith(("libc.", "ld-musl-"))]
-        if unexpected:
-            failures.append(f"unexpected runtime dependencies: {unexpected}")
+        if facts.get("stack_nx") is not True:
+            failures.append("stack is executable")
+        unexpected = [name for name in dependencies if not name.startswith(MUSL_RUNTIME_PREFIXES)]
+    else:
+        if facts.get("platform") != "macos" or facts.get("minos") != toolchain.MACOS_DEPLOYMENT_TARGET:
+            failures.append(f"Mach-O targets {facts.get('platform')} {facts.get('minos')}, expected macos {toolchain.MACOS_DEPLOYMENT_TARGET}")
+        unexpected = [name for name in dependencies if not name.startswith(DARWIN_SYSTEM_PREFIXES)]
+    if unexpected:
+        failures.append(f"unexpected runtime dependencies: {unexpected}")
     leaked = facts.get("leaked_paths")
     if leaked:
         failures.append(f"build paths leak into the executable: {leaked}")

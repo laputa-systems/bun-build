@@ -37,6 +37,7 @@ sealed test. Cases that build or run Bun:
 | `cache` | Cold and warm kache builds match cache-off bytes, and the warm build restores without recompiling. |
 | `product` | The built executable passes the functional and binary qualification suite. |
 | `qualification-harness` | Wrong identity, changed bytes, missing capabilities and cache mismatches fail. |
+| `target-contract` | Each target's executable has its architecture, loader or deployment target, system-only runtime libraries, PIE and no search paths. |
 | `workflow-contract` | Unchanged candidates deduplicate, changed inputs requalify, failed candidates are kept, only default-branch dispatches release, and assembled bytes are the built bytes. |
 
 `verify` extracts the packaged archive and runs the same qualification suite on
