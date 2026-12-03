@@ -1,0 +1,36 @@
+--- a/scripts/build/ninja-release.ts
++++ b/scripts/build/ninja-release.ts
+@@ -61,6 +61,15 @@
+   return probe.status === 0 ? undefined : `exited with ${probe.status}`;
+ }
+ 
++/** The controlled executor selected by the independent build, if one was provided. */
++function controlledNinja(): string | undefined {
++  const ninja = process.env.BUN_BUILD_NINJA;
++  if (ninja === undefined || ninja === "") return undefined;
++  const why = whyNotRunnable(ninja);
++  if (why !== undefined) throw new Error(`BUN_BUILD_NINJA cannot run (${why}): ${ninja}`);
++  return ninja;
++}
++
+ /**
+  * The ninja for anything that operates on a build directory without being the build itself (configure's
+  * regen replay, helper scripts): the pinned one if it is on the machine, the PATH one otherwise — never a fetch.
+@@ -68,6 +77,8 @@
+  * that finds a log it considers too old or too new rewrites or deletes it, which makes the next build a full one.
+  */
+ export function ninjaIfPresent(cfg: NinjaConfig): string {
++  const controlled = controlledNinja();
++  if (controlled !== undefined) return controlled;
+   const present = presentNinja(cfg);
+   return present !== undefined && whyNotRunnable(present) === undefined ? present : "ninja";
+ }
+@@ -82,6 +93,8 @@
+  * `[WebKit] extracted to …`), on stderr like those: stdout is the built program's under build-then-exec.
+  */
+ export async function ensureNinja(cfg: NinjaConfig): Promise<string> {
++  const controlled = controlledNinja();
++  if (controlled !== undefined) return controlled;
+   const say = (line: string) => process.stderr.write(`${nameColor("ninja", "[ninja]")} ${line}\n`);
+   const pinned = presentNinja(cfg) ?? (await fetchNinja(cfg, say));
+   if (pinned === undefined) return "ninja";

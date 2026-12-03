@@ -319,17 +319,35 @@ def prepare_kache(root: Path, triple: str, inputs: dict[str, Path]) -> dict[str,
     return {product: suite / product for product in result}
 
 
-def prepare_bun_source(root: Path, inputs: dict[str, Path]) -> Path:
+def prepare_bun_source(root: Path, triple: str, inputs: dict[str, Path]) -> Path:
     archive = inputs.get("bun")
     if archive is None:
         raise ToolchainError("missing pinned Bun source archive")
-    identity = _sha256_file(archive)
-    destination = root / ".work" / "src" / f"bun-{identity[:16]}"
+    patch = root / "patches" / "bun" / "controlled-ninja.patch"
+    if not patch.is_file():
+        raise ToolchainError(f"Bun executor-selection patch is missing: {patch}")
+    patch_content = patch.read_text(encoding="utf-8").replace("\r\n", "\n")
+    identity = _sha256_file(archive) + "\n" + hashlib.sha256(patch_content.encode()).hexdigest()
+    destination = root / ".work" / "src" / f"bun-{hashlib.sha256(identity.encode()).hexdigest()[:16]}"
 
     def populate() -> None:
         extract_tar(archive, destination)
         if not (destination / "scripts" / "build.ts").is_file():
             raise ToolchainError(f"extracted Bun source lacks scripts/build.ts: {destination}")
+        git = owned_tool_bin(root, "git", triple) / "git"
+        result = subprocess.run(
+            [str(git), "apply", "--no-index", "-p1", "-"],
+            cwd=destination,
+            input=patch_content,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            raise ToolchainError(f"Bun executor-selection patch failed: {patch}\n{result.stderr}")
+        patched = destination / "scripts" / "build" / "ninja-release.ts"
+        if "BUN_BUILD_NINJA" not in patched.read_text(encoding="utf-8"):
+            raise ToolchainError("Bun executor-selection patch did not install BUN_BUILD_NINJA")
 
     return _prepare_tree(destination, identity, populate)
 
@@ -475,7 +493,7 @@ def prepare_language_inputs(root: Path, triple: str) -> dict[str, Path]:
     inputs = _input_paths(root, triple)
     rust = prepare_rust(root, triple, inputs)
     bun = prepare_bootstrap_bun(root, triple, inputs)
-    source = prepare_bun_source(root, inputs)
+    source = prepare_bun_source(root, triple, inputs)
     vendored = prepare_vendored_sources(root, triple, source)
     inventory_document = inspect_source(source)
     write_json_atomic(root / ".work" / "inputs" / triple / "inventory.json", inventory_document)
@@ -732,7 +750,7 @@ def doctor(root: Path, triple: str) -> dict[str, Any]:
     bun = prepare_bootstrap_bun(root, triple, inputs)
     ninja = prepare_ninja(root, triple, inputs)
     kache = prepare_kache(root, triple, inputs)
-    source = prepare_bun_source(root, inputs)
+    source = prepare_bun_source(root, triple, inputs)
     sysroot = prepare_musl_sysroot(root, triple, inputs, llvm_bin) if triple.endswith("linux-musl") else None
     versions = {
         "clang": _output([str(llvm_bin / "clang"), "--version"]).splitlines()[0],
