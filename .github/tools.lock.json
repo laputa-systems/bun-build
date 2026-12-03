@@ -92,6 +92,29 @@
       "repository": "laputa-systems/llvm-prebuilt-musl",
       "tag": "release-79a87118ebaa6b68726504cd2e65522c18da149d",
       "version": "23.1.5"
+    },
+    "cpython": {
+      "assets": {
+        "aarch64-apple-darwin": {
+          "name": "cpython-3.15.1-aarch64-apple-darwin.tar.xz",
+          "sha256": "0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3",
+          "size": 7383484
+        },
+        "aarch64-unknown-linux-musl": {
+          "name": "cpython-3.15.1-aarch64-unknown-linux-musl.tar.xz",
+          "sha256": "65b52a31486cebb76bb6272248813f856badc002734a538b0ef9aca76ac1be68",
+          "size": 8423892
+        },
+        "x86_64-unknown-linux-musl": {
+          "name": "cpython-3.15.1-x86_64-unknown-linux-musl.tar.xz",
+          "sha256": "ee00f50524ab7550bc5eff87a1516a47d54356a88485db766a5ffa008e6a3758",
+          "size": 9315228
+        }
+      },
+      "product": "cpython",
+      "repository": "laputa-systems/python-build",
+      "tag": "release-fdb098969e501918275485685ef4298b4c9fb8e3",
+      "version": "3.15.1"
     }
   }
 }

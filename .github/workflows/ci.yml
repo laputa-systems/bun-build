@@ -32,4 +32,4 @@ jobs:
       - name: controller tests
         env:
           TMPDIR: ${{ github.workspace }}/.work/tmp
-        run: make test CASE=all
+        run: make test CASE=all TARGET=aarch64-unknown-linux-musl

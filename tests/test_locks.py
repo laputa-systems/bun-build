@@ -77,9 +77,9 @@ class LockDocumentTest(unittest.TestCase):
         self.assertIn("rust-src", by_name)
         self.assertIsNone(by_name["rust-src"].target)
 
-    def test_owned_tool_lock_covers_gluon_and_llvm_on_every_target(self):
+    def test_owned_tool_lock_covers_every_tool_on_every_target(self):
         lock = tools.load_lock(REPO_ROOT / ".github" / "tools.lock.json")
-        self.assertEqual(set(lock.entries), {"gluon", "llvm", "cmake", "git"})
+        self.assertEqual(set(lock.entries), {"gluon", "llvm", "cmake", "git", "cpython"})
         for entry in lock.entries.values():
             self.assertEqual(sorted(entry.assets), sorted(SUPPORTED_TRIPLES))
             for pin in entry.assets.values():
