@@ -14,7 +14,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from buildlib import tools
+from buildlib import elf, tools
 
 from buildsys import fetch
 from buildsys.inventory import ICU_EXPECTATION, inspect_source
@@ -598,7 +598,35 @@ def prepare_musl_sysroot(root: Path, triple: str, inputs: dict[str, Path], llvm_
         if not (destination / "usr" / "include" / "linux" / "fs.h").is_file():
             raise ToolchainError("musl sysroot lacks linux/fs.h")
 
-    return _prepare_tree(destination, identity, populate)
+    prepared = _prepare_tree(destination, identity, populate)
+    install_cxx_runtime(llvm_root, prepared, musl_machine(triple))
+    return prepared
+
+
+def _write_if_changed(path: Path, data: bytes) -> None:
+    if path.is_symlink():
+        raise ToolchainError(f"refusing to replace symbolic link {path}")
+    if path.is_file() and path.read_bytes() == data:
+        return
+    temporary = path.with_name(f".{path.name}.tmp")
+    temporary.write_bytes(data)
+    temporary.replace(path)
+
+
+def install_cxx_runtime(llvm_root: Path, sysroot: Path, machine: str) -> None:
+    lib = sysroot / "usr" / "lib"
+    builtins = list((llvm_root / "lib" / "clang").glob(f"*/lib/linux/libclang_rt.builtins-{machine}.a"))
+    if len(builtins) != 1:
+        raise ToolchainError(f"owned LLVM does not have exactly one compiler-rt builtins archive for {machine}")
+    for name in ("libc++.a", "libunwind.a"):
+        source = llvm_root / "lib" / name
+        if not source.is_file():
+            raise ToolchainError(f"owned LLVM lacks {name}")
+        _write_if_changed(lib / name, source.read_bytes())
+    _write_if_changed(lib / builtins[0].name, builtins[0].read_bytes())
+    # Bun's musl link names libstdc++ and libgcc; the owned toolchain supplies them as static libc++ and compiler-rt.
+    _write_if_changed(lib / "libstdc++.a", b"INPUT(libc++.a)\n")
+    _write_if_changed(lib / "libgcc.a", f"INPUT({builtins[0].name})\n".encode())
 
 
 def native_machine() -> str:
@@ -730,6 +758,15 @@ def run_native_probes(root: Path, triple: str, llvm_bin: Path, rust: Path, sysro
     cpp_run = _output([str(cpp_binary)])
     if cpp_run != "cpp-ok":
         raise ToolchainError(f"C++ probe printed {cpp_run!r}")
+    if sysroot is not None:
+        bun_spelling = work / "probe-cxx-bun-link"
+        machine = triple.split("-", 1)[0]
+        _compile_probe(cxx, cpp_source, bun_spelling, [f"--target={machine}-alpine-linux-musl", f"--sysroot={sysroot}", "-O2", "-lstdc++", "-lgcc"], compile_env)
+        if _output([str(bun_spelling)]) != "cpp-ok":
+            raise ToolchainError("C++ probe linked with Bun's musl runtime flags did not run")
+        needed = elf.dependencies(bun_spelling)
+        if any(not name.startswith(("libc.", "ld-musl-")) for name in needed):
+            raise ToolchainError(f"C++ probe linked with Bun's musl runtime flags needs {needed}")
 
     shared_source = work / "shared.c"
     shared_source.write_text('const char *shared_probe(void) { return "dlopen-ok"; }\n')
