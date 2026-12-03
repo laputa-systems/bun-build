@@ -755,7 +755,7 @@ def run_native_probes(root: Path, triple: str, llvm_bin: Path, rust: Path, sysro
     linux_headers: dict[str, object] = {}
     if sysroot is not None:
         linux_source = work / "linux-probe.c"
-        linux_source.write_text("#include <linux/fs.h>\nint probe_linux_headers(void) { return BLKGETSIZE64 == 0; }\n")
+        linux_source.write_text("#include <stddef.h>\n#include <linux/fs.h>\nint probe_linux_headers(void) { return BLKGETSIZE64 == 0; }\n")
         linux_object = work / "linux-probe.o"
         _run([cc, *target_flags, "-O2", "-c", str(linux_source), "-o", str(linux_object)], env=compile_env)
         linux_headers = {"object": str(linux_object)}
