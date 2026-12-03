@@ -14,6 +14,7 @@ from buildlib import locks, tools
 from buildlib import targets as shared_targets
 
 from buildsys import bunbuild, fetch, inventory, toolchain, update_tip, webkit
+from buildsys import package as bunpackage
 from buildsys.lockmodel import InputContractError
 
 REPO_ROOT = Path(__file__).resolve().parent
@@ -88,6 +89,19 @@ COMMAND_SPECS = (
             ),
             OptionSpec("--jobs", "N", "parallel executor jobs", "2"),
             OptionSpec("--cache", "MODE", "compiler cache mode", "off"),
+        ),
+    ),
+    CommandSpec(
+        "package",
+        "package a built Bun executable as a deterministic release archive and manifest",
+        "package --target x86_64-unknown-linux-musl",
+        (
+            OptionSpec(
+                "--target",
+                "TRIPLE",
+                "target triple; defaults to the native target",
+                "native target",
+            ),
         ),
     ),
     CommandSpec(
@@ -187,6 +201,15 @@ def cmd_build(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_package(args: argparse.Namespace) -> int:
+    try:
+        record = bunpackage.package(REPO_ROOT, args.target)
+    except (bunpackage.PackageError, bunbuild.BunBuildError, toolchain.ToolchainError, webkit.WebKitError, inventory.InventoryError, fetch.FetchInputsError, InputContractError, OSError) as error:
+        return fail(str(error))
+    print(f"packaged: {record['archive']}")
+    return 0
+
+
 def cmd_update_tip(_args: argparse.Namespace) -> int:
     try:
         changed = update_tip.update(REPO_ROOT)
@@ -274,12 +297,16 @@ def main(argv: list[str] | None = None) -> int:
         except shared_targets.UnsupportedTargetError as error:
             return fail(str(error), 2)
         return cmd_doctor(args)
-    if args.command in {"configure", "build"}:
+    if args.command in {"configure", "build", "package"}:
         try:
             args.target = resolve_target(args.target)
         except shared_targets.UnsupportedTargetError as error:
             return fail(str(error), 2)
-        return cmd_configure(args) if args.command == "configure" else cmd_build(args)
+        if args.command == "configure":
+            return cmd_configure(args)
+        if args.command == "package":
+            return cmd_package(args)
+        return cmd_build(args)
     if args.command == "update-tip":
         return cmd_update_tip(args)
     if args.command == "controller-test":

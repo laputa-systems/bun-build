@@ -3,7 +3,7 @@ TARGET ?= aarch64-apple-darwin
 CASE ?= all
 CACHE ?= off
 
-.PHONY: fetch doctor configure build update-tip test lint clean
+.PHONY: fetch doctor configure build package update-tip test lint clean
 
 fetch:
 	$(PYTHON) build.py fetch --target $(TARGET)
@@ -16,6 +16,9 @@ configure: fetch
 
 build: fetch
 	$(PYTHON) build.py build --target $(TARGET) --jobs $(or $(JOBS),2) --cache $(CACHE)
+
+package:
+	$(PYTHON) build.py package --target $(TARGET)
 
 update-tip:
 	$(PYTHON) build.py update-tip
