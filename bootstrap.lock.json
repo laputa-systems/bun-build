@@ -102,10 +102,10 @@
   "schema_version": 1,
   "upstream": {
     "default_branch": "main",
-    "distribution_version": "1.4.6-dev.2388093c",
+    "distribution_version": "1.4.6-dev.eb788fcf",
     "nodejs_version": "26.12.1",
     "repository": "oven-sh/bun",
-    "revision": "2388093cc9c1727e096188c93316bd647e733d42",
+    "revision": "eb788fcfeac80f6e701a25086672237775e02fe3",
     "version": "1.4.6",
     "webkit_revision": "0a29185701b5388b499ea9112f5003a3549e3423"
   }

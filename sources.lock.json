@@ -4,11 +4,11 @@
       "license": "MIT",
       "name": "bun",
       "purpose": "Bun upstream source archive at the immutable candidate commit",
-      "revision": "2388093cc9c1727e096188c93316bd647e733d42",
+      "revision": "eb788fcfeac80f6e701a25086672237775e02fe3",
       "role": "source",
-      "sha256": "b3f3901bc54ea7aefa858c3f3219ad5d9c40385afac901c68e78c5cb8cd7f204",
-      "size": 129854200,
-      "url": "https://github.com/oven-sh/bun/archive/2388093cc9c1727e096188c93316bd647e733d42.tar.gz",
+      "sha256": "906a0494e2f2610497cde8dff387a0613fffad61655a0f3fe55221dacc9825a2",
+      "size": 129808359,
+      "url": "https://github.com/oven-sh/bun/archive/eb788fcfeac80f6e701a25086672237775e02fe3.tar.gz",
       "version": "1.4.6"
     },
     {
