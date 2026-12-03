@@ -201,6 +201,8 @@ def prepare_ninja(root: Path, triple: str, inputs: dict[str, Path]) -> Path:
     archive = inputs.get(name)
     if archive is None:
         raise ToolchainError(f"missing Ninja oracle input {name}")
+    if triple.endswith("linux-musl"):
+        return prepare_musl_ninja_oracle(root, triple, inputs)
     identity = _sha256_file(archive)
     destination = root / ".work" / "toolchain" / "ninja-oracle" / triple / identity[:16]
 
@@ -208,6 +210,69 @@ def prepare_ninja(root: Path, triple: str, inputs: dict[str, Path]) -> Path:
         extract_zip(archive, destination)
         if not (destination / "ninja").is_file():
             raise ToolchainError(f"Ninja archive has no ninja executable at its root: {archive}")
+
+    _prepare_tree(destination, identity, populate)
+    executable = destination / "ninja"
+    executable.chmod(executable.stat().st_mode | stat.S_IXUSR)
+    return executable
+
+
+def prepare_musl_ninja_oracle(root: Path, triple: str, inputs: dict[str, Path]) -> Path:
+    source_archive = inputs.get("ninja-src")
+    if source_archive is None:
+        raise ToolchainError("missing upstream Ninja source input ninja-src")
+    llvm_bin = owned_tool_bin(root, "llvm", triple)
+    cmake_bin = owned_tool_bin(root, "cmake", triple)
+    sysroot = prepare_musl_sysroot(root, triple, inputs, llvm_bin)
+    make = shutil.which("make")
+    if make is None:
+        raise ToolchainError("missing host build tool make for the musl Ninja oracle")
+    compiler = llvm_bin / "clang"
+    cxx = llvm_bin / "clang++"
+    identity_parts = [
+        f"source:{_sha256_file(source_archive)}",
+        f"clang:{_output([str(compiler), '--version']).splitlines()[0]}",
+        f"cmake:{_output([str(cmake_bin / 'cmake'), '--version']).splitlines()[0]}",
+        f"sysroot:{sysroot.name}",
+        f"triple:{triple}",
+    ]
+    identity = "\n".join(identity_parts)
+    digest = hashlib.sha256(identity.encode()).hexdigest()[:16]
+    destination = root / ".work" / "toolchain" / "ninja-oracle" / triple / f"musl-{digest}"
+
+    def populate() -> None:
+        source = destination / "source"
+        build = destination / "build"
+        destination.mkdir(parents=True)
+        extract_tar(source_archive, source)
+        target_flags = f"--target={triple} --sysroot={sysroot}"
+        configure = [
+            str(cmake_bin / "cmake"),
+            "-S", str(source),
+            "-B", str(build),
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DBUILD_TESTING=OFF",
+            f"-DCMAKE_C_COMPILER={compiler}",
+            f"-DCMAKE_CXX_COMPILER={cxx}",
+            f"-DCMAKE_C_FLAGS={target_flags}",
+            f"-DCMAKE_CXX_FLAGS={target_flags}",
+            f"-DCMAKE_EXE_LINKER_FLAGS={target_flags}",
+            f"-DCMAKE_MAKE_PROGRAM={make}",
+        ]
+        env = dict(os.environ)
+        env["PATH"] = f"{llvm_bin}:{cmake_bin}:{os.environ.get('PATH', '')}"
+        _run(configure, env=env)
+        _run([make, "-C", str(build), "-j2", "ninja"], env=env)
+        built = build / "ninja"
+        if not built.is_file():
+            raise ToolchainError("CMake did not produce the musl Ninja oracle")
+        shutil.copy2(built, destination / "ninja")
+        version = _output([str(destination / "ninja"), "--version"])
+        if version != "1.13.2":
+            raise ToolchainError(f"musl Ninja oracle reported version {version!r}, expected '1.13.2'")
+        interpreter = _elf_interpreter(str(llvm_bin / "llvm-readobj"), destination / "ninja")
+        if interpreter != f"/lib/ld-musl-{'x86_64' if triple.startswith('x86_64-') else 'aarch64'}.so.1":
+            raise ToolchainError(f"musl Ninja oracle has unexpected ELF interpreter {interpreter!r}")
 
     _prepare_tree(destination, identity, populate)
     executable = destination / "ninja"
@@ -516,13 +581,25 @@ def _compile_probe(cc: str, source: Path, output: Path, flags: list[str], env: d
 
 
 def _elf_interpreter(readobj: str, binary: Path) -> str | None:
+    del readobj
     try:
-        text = _output([readobj, "--program-headers", str(binary)])
-    except ToolchainError:
+        data = binary.read_bytes()
+    except OSError:
         return None
-    for line in text.splitlines():
-        if "interpreter" in line.lower():
-            return line.split()[-1]
+    if len(data) < 64 or data[:6] != b"\x7fELF\x02\x01":
+        return None
+    phoff = int.from_bytes(data[32:40], "little")
+    phentsize = int.from_bytes(data[54:56], "little")
+    phnum = int.from_bytes(data[56:58], "little")
+    for index in range(phnum):
+        at = phoff + index * phentsize
+        if at + 16 > len(data) or int.from_bytes(data[at:at + 4], "little") != 3:
+            continue
+        offset = int.from_bytes(data[at + 8:at + 16], "little")
+        end = data.find(b"\0", offset)
+        if end < 0:
+            return None
+        return data[offset:end].decode("utf-8", "replace")
     return None
 
 

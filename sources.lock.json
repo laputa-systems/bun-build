@@ -268,6 +268,16 @@
       "version": "1.13.2"
     },
     {
+      "license": "Apache-2.0",
+      "name": "ninja-src",
+      "purpose": "Upstream Ninja source for musl-capable differential reference executables",
+      "role": "dependency",
+      "sha256": "974d6b2f4eeefa25625d34da3cb36bdcebe7fbce40f4c16ac0835fd1c0cbae17",
+      "size": 292385,
+      "url": "https://github.com/ninja-build/ninja/archive/refs/tags/v1.13.2.tar.gz",
+      "version": "1.13.2"
+    },
+    {
       "license": "MIT",
       "name": "nodejs-headers",
       "purpose": "Node.js headers for Bun's pinned N-API compatibility surface",

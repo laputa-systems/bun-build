@@ -437,7 +437,7 @@ def resolve_kache() -> tuple[list[dict[str, object]], dict[str, object]]:
     return entries, {"version": version, "tag": KACHE_TAG, "assets": locked_assets}
 
 
-def resolve_ninja() -> tuple[list[dict[str, object]], dict[str, object]]:
+def resolve_ninja(root: Path) -> tuple[list[dict[str, object]], dict[str, object]]:
     assets = release_asset_map("ninja-build/ninja", NINJA_TAG)
     entries: list[dict[str, object]] = []
     locked_assets: dict[str, object] = {}
@@ -452,6 +452,12 @@ def resolve_ninja() -> tuple[list[dict[str, object]], dict[str, object]]:
             purpose="Differential reference only; production builds use Gluon",
         ))
         locked_assets[triple] = metadata
+    source_url = f"https://github.com/ninja-build/ninja/archive/refs/tags/{NINJA_TAG}.tar.gz"
+    source_sha256, source_size = verified_archive_metadata(root, "ninja-src", source_url)
+    entries.append(input_entry(
+        "ninja-src", NINJA_TAG.removeprefix("v"), source_url, source_sha256, source_size, "dependency", None,
+        license="Apache-2.0", purpose="Upstream Ninja source for musl-capable differential reference executables",
+    ))
     return entries, {"version": NINJA_TAG.removeprefix("v"), "tag": NINJA_TAG, "assets": locked_assets}
 
 
@@ -507,7 +513,7 @@ def build_documents(
     bootstrap_entries, bootstrap_info = resolve_bootstrap()
     rust_entries, rust_info = resolve_rust(facts.rust_channel)
     kache_entries, kache_info = resolve_kache()
-    ninja_entries, ninja_info = resolve_ninja()
+    ninja_entries, ninja_info = resolve_ninja(root)
     buildlib_entry = input_entry(
         "laputa-buildlib", BUILDLIB_VERSION, BUILDLIB_URL, BUILDLIB_SHA256, BUILDLIB_SIZE, "build-tool",
         license="Apache-2.0", purpose="Shared lock, download, target and release helpers",
