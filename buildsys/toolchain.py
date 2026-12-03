@@ -17,6 +17,7 @@ from typing import Any
 from buildlib import tools
 
 from buildsys import fetch
+from buildsys.inventory import inspect_source
 from buildsys.lockmodel import write_json_atomic
 
 
@@ -411,6 +412,8 @@ def prepare_language_inputs(root: Path, triple: str) -> dict[str, Path]:
     bun = prepare_bootstrap_bun(root, triple, inputs)
     source = prepare_bun_source(root, inputs)
     vendored = prepare_vendored_sources(root, triple, source)
+    inventory_document = inspect_source(source)
+    write_json_atomic(root / ".work" / "inputs" / triple / "inventory.json", inventory_document)
     cargo_home = prepare_cargo_registry(root, triple, rust, source)
     bun_cache = prepare_bun_packages(root, triple, bun, source)
     return {
@@ -418,6 +421,7 @@ def prepare_language_inputs(root: Path, triple: str) -> dict[str, Path]:
         "bootstrap_bun": bun,
         "source": source,
         "cargo_home": cargo_home,
+        "inventory": root / ".work" / "inputs" / triple / "inventory.json",
         "bun_install_cache": bun_cache,
         **{f"vendor/{name}": path for name, path in vendored.items()},
     }

@@ -69,6 +69,12 @@ class SourceFacts:
     nodejs_version: str
 
 
+@dataclass(frozen=True)
+class IcuFacts:
+    version: str
+    sha256: str
+
+
 def fetch_bytes(url: str, *, head: bool = False) -> bytes:
     request = urllib.request.Request(url, headers=USER_AGENT, method="HEAD" if head else "GET")
     with urllib.request.urlopen(request, timeout=120) as response:
@@ -281,6 +287,18 @@ def read_source_facts(archive: Path) -> SourceFacts:
     )
 
 
+def read_icu_facts(webkit_revision: str) -> IcuFacts:
+    url = f"https://raw.githubusercontent.com/oven-sh/WebKit/{webkit_revision}/icu/source.json"
+    document = fetch_json(url)
+    version = document.get("version")
+    sha256 = document.get("sha256")
+    if not isinstance(version, str) or re.fullmatch(r"\d+\.\d+", version) is None:
+        raise UpdateError(f"WebKit ICU source facts have invalid version: {version!r}")
+    if not isinstance(sha256, str) or re.fullmatch(r"[0-9a-f]{64}", sha256) is None:
+        raise UpdateError(f"WebKit ICU source facts have invalid sha256: {sha256!r}")
+    return IcuFacts(version, sha256)
+
+
 def parse_sums(text: str) -> dict[str, str]:
     result: dict[str, str] = {}
     for line in text.splitlines():
@@ -466,6 +484,15 @@ def resolve_dependency_sources(root: Path, facts: SourceFacts) -> list[dict[str,
     entries.append(input_entry(
         "nodejs-headers", facts.nodejs_version, node_url, sha256, size, "dependency", None,
         license="MIT", purpose="Node.js headers for Bun's pinned N-API compatibility surface",
+    ))
+    icu = read_icu_facts(facts.webkit_revision)
+    icu_url = f"https://github.com/unicode-org/icu/releases/download/release-{icu.version}/icu4c-{icu.version}-sources.tgz"
+    measured_sha256, icu_size = verified_archive_metadata(root, "icu4c", icu_url)
+    if measured_sha256 != icu.sha256:
+        raise UpdateError(f"ICU archive digest {measured_sha256} does not match WebKit-pinned {icu.sha256}")
+    entries.append(input_entry(
+        "icu4c", icu.version, icu_url, icu.sha256, icu_size, "dependency", None,
+        license="Unicode-DFS-2016", purpose="ICU4C source selected by the pinned WebKit checkout for local JSC builds",
     ))
     return entries
 

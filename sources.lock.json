@@ -133,6 +133,16 @@
       "version": "05f0fafaa3be"
     },
     {
+      "license": "Unicode-DFS-2016",
+      "name": "icu4c",
+      "purpose": "ICU4C source selected by the pinned WebKit checkout for local JSC builds",
+      "role": "dependency",
+      "sha256": "06fa63ecb521048f8082f12ad988f6b678d90cbd88aafce24cbc94902b191d99",
+      "size": 28162455,
+      "url": "https://github.com/unicode-org/icu/releases/download/release-79.1/icu4c-79.1-sources.tgz",
+      "version": "79.1"
+    },
+    {
       "license": "MIT OR Apache-2.0",
       "name": "kache-aarch64-apple-darwin",
       "purpose": "Compiler cache client or engine",

@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from buildlib import locks, tools
 from buildlib import targets as shared_targets
 
-from buildsys import fetch, toolchain, update_tip, webkit
+from buildsys import fetch, inventory, toolchain, update_tip, webkit
 from buildsys.lockmodel import InputContractError
 
 REPO_ROOT = Path(__file__).resolve().parent
@@ -114,7 +114,7 @@ def cmd_fetch(args: argparse.Namespace) -> int:
     try:
         toolchain.prepare_language_inputs(REPO_ROOT, args.target)
         webkit.prepare_webkit(REPO_ROOT, args.target)
-    except (toolchain.ToolchainError, webkit.WebKitError, fetch.FetchInputsError, InputContractError, OSError) as error:
+    except (toolchain.ToolchainError, webkit.WebKitError, inventory.InventoryError, fetch.FetchInputsError, InputContractError, OSError) as error:
         return fail(str(error))
     print(f"ready: {len(input_records)} inputs, {len(tool_records)} owned tools for {args.target}; cargo/npm caches verified")
     return 0
