@@ -21,7 +21,7 @@ from buildsys.targets import SUPPORTED_TRIPLES
 
 BUN_REPOSITORY = "oven-sh/bun"
 LLVM_TAG = "release-79a87118ebaa6b68726504cd2e65522c18da149d"
-GLUON_TAG = "release-b72fff0a207bce66ed8832030ad80cd2ec2c0ab5"
+GLUON_TAG = "release-eb585f078e592bcfb36e6d8190b9ba8365ff88a2"
 CMAKE_TAG = "release-973009dec3f690c9d41122d27c6e8f93ef7f7e70"
 GIT_TAG = "release-de7a318531a35ad7bca91afcb54b7963780eb931"
 KACHE_REPOSITORY = "joshuarli/kache"

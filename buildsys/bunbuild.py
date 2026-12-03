@@ -334,6 +334,10 @@ def offline_graph(root: Path, triple: str, jobs: int = 2) -> dict[str, object]:
         "codegen/removable_features.rs",
         "obj/vendor/highway/hwy/abort.cc.o",
     ]
+    for target in targets:
+        output = build_dir / target
+        if output.exists():
+            output.unlink()
     log = build_dir / "offline-graph.log"
     command = [unshare, "-Urn", ninja, "-C", str(build_dir), f"-j{jobs}", *targets]
     result = subprocess.run(command, cwd=root, env=env, text=True, capture_output=True, check=False)

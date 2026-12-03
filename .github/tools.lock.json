@@ -51,23 +51,23 @@
       "assets": {
         "aarch64-apple-darwin": {
           "name": "gluon-aarch64-apple-darwin.tar.xz",
-          "sha256": "1d5d826fe718e01926b9182aa879e096963215597411ac3d990e3e35048501d3",
-          "size": 888456
+          "sha256": "f9ca19c110b52060e11359e1821099b0ad285934d4944a745d16895cbf153b7e",
+          "size": 890216
         },
         "aarch64-unknown-linux-musl": {
           "name": "gluon-aarch64-unknown-linux-musl.tar.xz",
-          "sha256": "62cb2d7576324a7ad550bf2d20c344d82e791e58a3e9fd3e06103f198b916107",
-          "size": 866276
+          "sha256": "5d3b9786f64aac16ab1bc6765e427d06a4e37574d4e96168daacf69180e1dda1",
+          "size": 866428
         },
         "x86_64-unknown-linux-musl": {
           "name": "gluon-x86_64-unknown-linux-musl.tar.xz",
-          "sha256": "95038c3595af310205c9fc424759c3e6aab3a76e2d404b42958a5f2be827b07f",
-          "size": 988780
+          "sha256": "c18c27378093c9bfe509c8aa8e9555c9d2e7d6c7c34e5e9cba098e8e7a52b431",
+          "size": 988464
         }
       },
       "product": "gluon",
       "repository": "laputa-systems/gluon",
-      "tag": "release-b72fff0a207bce66ed8832030ad80cd2ec2c0ab5",
+      "tag": "release-eb585f078e592bcfb36e6d8190b9ba8365ff88a2",
       "version": ""
     },
     "llvm": {
