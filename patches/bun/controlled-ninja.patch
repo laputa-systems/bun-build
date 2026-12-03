@@ -67,3 +67,30 @@
      when: c => c.unix && c.release && c.debugInfo === "full",
      desc: "Full debug info (types and variables) where no LTO link has to carry it: asan, assertions, --lto=off",
    },
+--- a/scripts/build/compile.ts
++++ b/scripts/build/compile.ts
+@@ -36,7 +36,9 @@
+   const cc = q(cfg.cc);
+   const cxx = q(cfg.cxx);
+   const ar = q(cfg.ar);
+-  const ccacheLauncher = cfg.ccache !== undefined ? `${q(cfg.ccache)} ` : "";
++  // A controlled build names its own compiler launcher. The ccache-only PCH checksum chain stays keyed to cfg.ccache.
++  const launcher = cfg.ccache ?? (process.env.BUN_BUILD_COMPILER_LAUNCHER || undefined);
++  const ccacheLauncher = launcher !== undefined ? `${q(launcher)} ` : "";
+ 
+   // Depfile handling differs between clang (gcc-style .d) and clang-cl (/showIncludes)
+   const depfileOpts: Pick<Rule, "depfile" | "deps"> = cfg.windows
+--- a/scripts/build/rust/run.ts
++++ b/scripts/build/rust/run.ts
+@@ -188,7 +188,10 @@
+   // `early_output_prefix`; any other ninja leaves the variable unset, and nothing is announced.
+   const earlyOutputPrefix = process.env.NINJA_EARLY_OUTPUT_PREFIX || undefined;
+   const phases: Phase[] = [];
+-  const child = spawn(unit.rustc, spawnableArgv(unit, argv), {
++  // A controlled build may run rustc through a RUSTC_WRAPPER-style compiler cache.
++  const wrapper = process.env.BUN_BUILD_RUSTC_WRAPPER || undefined;
++  const rustcArgv = spawnableArgv(unit, argv);
++  const child = spawn(wrapper ?? unit.rustc, wrapper === undefined ? rustcArgv : [unit.rustc, ...rustcArgv], {
+     cwd: unit.cwd,
+     env,
+     stdio: ["ignore", "inherit", "pipe"],

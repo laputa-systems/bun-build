@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+from enum import StrEnum
 from pathlib import Path
 
 from buildsys import toolchain, webkit
@@ -15,6 +16,19 @@ from buildsys.lockmodel import write_json_atomic
 
 class BunBuildError(Exception):
     pass
+
+
+class CacheMode(StrEnum):
+    OFF = "off"
+    KACHE = "kache"
+
+
+def cache_mode(value: str) -> CacheMode:
+    try:
+        return CacheMode(value)
+    except ValueError:
+        choices = ", ".join(mode.value for mode in CacheMode)
+        raise BunBuildError(f"unknown compiler cache mode {value!r}; expected one of: {choices}") from None
 
 
 def _run_logged(argv: list[str], *, cwd: Path, env: dict[str, str], log: Path) -> subprocess.CompletedProcess[str]:
@@ -176,7 +190,7 @@ def prepare_icu(
     return install
 
 
-def prepare_build(root: Path, triple: str) -> dict[str, object]:
+def prepare_build(root: Path, triple: str, cache: CacheMode = CacheMode.OFF) -> dict[str, object]:
     inputs = toolchain._input_paths(root, triple)
     language = toolchain.prepare_language_inputs(root, triple)
     webkit_source = webkit.prepare_webkit(root, triple)
@@ -193,6 +207,7 @@ def prepare_build(root: Path, triple: str) -> dict[str, object]:
     icu = None
     if triple.endswith("linux-musl"):
         icu = prepare_icu(root, triple, inputs, webkit_source, llvm_bin, sysroot)
+    kache = toolchain.prepare_kache(root, triple, inputs)["kache"] if cache is CacheMode.KACHE else None
     return {
         "inputs": inputs,
         "language": language,
@@ -203,6 +218,8 @@ def prepare_build(root: Path, triple: str) -> dict[str, object]:
         "git_bin": git_bin,
         "sysroot": sysroot,
         "build_dir": build_root / "release-local",
+        "cache": cache,
+        "kache": kache,
         "cache_dir": cache_dir,
         "nodejs_headers": nodejs,
         "icu": icu,
@@ -262,7 +279,29 @@ def build_environment(prepared: dict[str, object], triple: str, root: Path) -> d
         env["LINUX_MUSL_SYSROOT"] = str(prepared["sysroot"])
     if prepared.get("icu") is not None:
         env["BUN_ICU_ROOT"] = str(prepared["icu"])
+    kache = prepared["kache"]
+    if kache is not None:
+        assert isinstance(kache, Path)
+        env.update(kache_environment(root, triple, kache))
     return env
+
+
+def kache_environment(root: Path, triple: str, kache: Path) -> dict[str, str]:
+    state = root / ".work" / "kache" / triple
+    config = state / "config.toml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("", encoding="utf-8")
+    # The daemon socket lives under the runtime directory, and Unix socket paths are limited to about 104 bytes.
+    runtime = root / ".work" / "kr" / hashlib.sha256(triple.encode()).hexdigest()[:8]
+    runtime.mkdir(parents=True, exist_ok=True)
+    return {
+        "BUN_BUILD_COMPILER_LAUNCHER": str(kache),
+        "BUN_BUILD_RUSTC_WRAPPER": str(kache),
+        "KACHE_CACHE_DIR": str(state / "store"),
+        "KACHE_RUNTIME_DIR": str(runtime),
+        "KACHE_CONFIG": str(config),
+        "KACHE_HOST_CONFIG": str(config),
+    }
 
 
 def offline_wrap(argv: list[str], triple: str) -> list[str]:
@@ -274,8 +313,8 @@ def offline_wrap(argv: list[str], triple: str) -> list[str]:
     return [unshare, "-Urn", *argv]
 
 
-def configure(root: Path, triple: str) -> dict[str, object]:
-    prepared = prepare_build(root, triple)
+def configure(root: Path, triple: str, cache: CacheMode = CacheMode.OFF) -> dict[str, object]:
+    prepared = prepare_build(root, triple, cache)
     language = prepared["language"]
     assert isinstance(language, dict)
     source = language["source"]
@@ -311,6 +350,7 @@ def configure(root: Path, triple: str) -> dict[str, object]:
         "cache_dir": str(cache_dir),
         "webkit": str(prepared["webkit"]),
         "ninja": env["BUN_BUILD_NINJA"],
+        "cache": cache.value,
     }
     write_json_atomic(build_dir / "buildsys-configure.json", manifest)
     return {"prepared": prepared, "env": env, "configure": result, "manifest": manifest}
@@ -350,10 +390,8 @@ def offline_graph(root: Path, triple: str, jobs: int = 2) -> dict[str, object]:
     return {**configured, "offline_log": log, "offline_targets": targets}
 
 
-def build(root: Path, triple: str, jobs: int, cache: str = "off") -> dict[str, object]:
-    if cache != "off":
-        raise BunBuildError(f"compiler cache mode {cache!r} is not yet integrated")
-    configured = configure(root, triple)
+def build(root: Path, triple: str, jobs: int, cache: CacheMode = CacheMode.OFF) -> dict[str, object]:
+    configured = configure(root, triple, cache)
     prepared = configured["prepared"]
     assert isinstance(prepared, dict)
     language = prepared["language"]
@@ -379,7 +417,17 @@ def build(root: Path, triple: str, jobs: int, cache: str = "off") -> dict[str, o
         args.append(f"--abi={target['abi']}")
     env = configured["env"]
     assert isinstance(env, dict)
-    result = _run_logged(offline_wrap(args, triple), cwd=source, env=env, log=build_dir / "build.log")
+    kache = prepared["kache"]
+    if kache is None:
+        result = _run_logged(offline_wrap(args, triple), cwd=source, env=env, log=build_dir / "build.log")
+    else:
+        assert isinstance(kache, Path)
+        # A wrapper inside the offline namespace would otherwise spawn a daemon there that outlives the build.
+        _run_logged([str(kache), "daemon", "start"], cwd=source, env=env, log=build_dir / "kache-daemon.log")
+        try:
+            result = _run_logged(offline_wrap(args, triple), cwd=source, env=env, log=build_dir / "build.log")
+        finally:
+            subprocess.run([str(kache), "daemon", "stop"], cwd=source, env=env, capture_output=True, check=False)
     candidates = sorted(build_dir.glob("bun*"))
     executables = [path for path in candidates if path.is_file() and os.access(path, os.X_OK)]
     if not executables:

@@ -27,7 +27,7 @@ update-tip:
 	$(PYTHON) build.py update-tip
 
 test:
-	TARGET=$(TARGET) $(PYTHON) build.py controller-test --case $(CASE)
+	TARGET=$(TARGET) JOBS=$(or $(JOBS),2) $(PYTHON) build.py controller-test --case $(CASE)
 
 lint:
 	uv run --frozen ruff check build.py buildsys tests

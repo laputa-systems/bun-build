@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import signal
 import sys
@@ -13,7 +14,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from buildlib import locks, tools
 from buildlib import targets as shared_targets
 
-from buildsys import bunbuild, fetch, inventory, toolchain, update_tip, webkit
+from buildsys import (
+    bunbuild,
+    cachecheck,
+    fetch,
+    inventory,
+    toolchain,
+    update_tip,
+    webkit,
+)
 from buildsys import package as bunpackage
 from buildsys import verify as bunverify
 from buildsys.lockmodel import InputContractError
@@ -89,7 +98,7 @@ COMMAND_SPECS = (
                 "native target",
             ),
             OptionSpec("--jobs", "N", "parallel executor jobs", "2"),
-            OptionSpec("--cache", "MODE", "compiler cache mode", "off"),
+            OptionSpec("--cache", "MODE", "compiler cache mode: off or kache", "off"),
         ),
     ),
     CommandSpec(
@@ -204,9 +213,11 @@ def cmd_build(args: argparse.Namespace) -> int:
     except ValueError:
         return fail("--jobs must be a positive integer", 2)
     try:
-        if args.cache not in {None, "off"}:
-            return fail(f"compiler cache mode {args.cache!r} is not yet integrated", 2)
-        result = bunbuild.build(REPO_ROOT, args.target, jobs, args.cache or "off")
+        cache = bunbuild.cache_mode(args.cache or "off")
+    except bunbuild.BunBuildError as error:
+        return fail(str(error), 2)
+    try:
+        result = bunbuild.build(REPO_ROOT, args.target, jobs, cache)
     except (bunbuild.BunBuildError, toolchain.ToolchainError, webkit.WebKitError, inventory.InventoryError, fetch.FetchInputsError, InputContractError, OSError) as error:
         return fail(str(error))
     executables = result["executables"]
@@ -260,11 +271,36 @@ def cmd_offline_graph_case(target: str | None) -> int:
     return 0
 
 
+def cmd_cache_case(target: str | None, jobs_value: str | None) -> int:
+    try:
+        resolved = resolve_target(target)
+    except shared_targets.UnsupportedTargetError as error:
+        return fail(str(error), 2)
+    try:
+        jobs = int(jobs_value or "2")
+        if jobs < 1:
+            raise ValueError
+    except ValueError:
+        return fail("JOBS must be a positive integer", 2)
+    try:
+        report = cachecheck.cache_equivalence(REPO_ROOT, resolved, jobs)
+    except (cachecheck.CacheCheckError, bunbuild.BunBuildError, toolchain.ToolchainError, webkit.WebKitError, inventory.InventoryError, fetch.FetchInputsError, InputContractError, OSError) as error:
+        return fail(str(error))
+    runs = report["runs"]
+    assert isinstance(runs, dict)
+    print(f"cache ok: {resolved} matched {report['reference_artifacts']} cache-off artifacts")
+    for name, run in runs.items():
+        print(f"  {name}: {json.dumps(run['events']['results'], sort_keys=True)}")
+    return 0
+
+
 def cmd_controller_test(args: argparse.Namespace) -> int:
     loader = unittest.TestLoader()
     case = args.case or "all"
     if case == "offline-graph":
         return cmd_offline_graph_case(os.environ.get("TARGET"))
+    if case == "cache":
+        return cmd_cache_case(os.environ.get("TARGET"), os.environ.get("JOBS"))
     if case == "all":
         suite = loader.discover(str(REPO_ROOT / "tests"), pattern="test_*.py")
     else:
