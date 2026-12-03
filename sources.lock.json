@@ -4,11 +4,11 @@
       "license": "MIT",
       "name": "bun",
       "purpose": "Bun upstream source archive at the immutable candidate commit",
-      "revision": "eb788fcfeac80f6e701a25086672237775e02fe3",
+      "revision": "2388093cc9c1727e096188c93316bd647e733d42",
       "role": "source",
-      "sha256": "906a0494e2f2610497cde8dff387a0613fffad61655a0f3fe55221dacc9825a2",
-      "size": 129808359,
-      "url": "https://github.com/oven-sh/bun/archive/eb788fcfeac80f6e701a25086672237775e02fe3.tar.gz",
+      "sha256": "b3f3901bc54ea7aefa858c3f3219ad5d9c40385afac901c68e78c5cb8cd7f204",
+      "size": 129854200,
+      "url": "https://github.com/oven-sh/bun/archive/2388093cc9c1727e096188c93316bd647e733d42.tar.gz",
       "version": "1.4.6"
     },
     {
@@ -43,6 +43,94 @@
       "target": "x86_64-unknown-linux-musl",
       "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64-musl.zip",
       "version": "1.4.5"
+    },
+    {
+      "commit": "fe703e9faa3bfd22b04eb192066856557b7e015c",
+      "name": "dep-boringssl",
+      "purpose": "Verified upstream dependency source archive for the pinned Bun build",
+      "repository": "oven-sh/boringssl",
+      "role": "dependency",
+      "sha256": "a528428eca361764a60a3f82f637239bf46dc36b7d5b03500ad870675e3cd02f",
+      "size": 74856998,
+      "url": "https://github.com/oven-sh/boringssl/archive/fe703e9faa3bfd22b04eb192066856557b7e015c.tar.gz",
+      "version": "fe703e9faa3b"
+    },
+    {
+      "commit": "2607d3b5b0113992fe84d3848859eae13b3b52c1",
+      "name": "dep-highway",
+      "purpose": "Verified upstream dependency source archive for the pinned Bun build",
+      "repository": "google/highway",
+      "role": "dependency",
+      "sha256": "741d705781e0b3e406beda8f1f994fbae01321237ce8023a1ad90fbaf7940c25",
+      "size": 3692133,
+      "url": "https://github.com/google/highway/archive/2607d3b5b0113992fe84d3848859eae13b3b52c1.tar.gz",
+      "version": "2607d3b5b011"
+    },
+    {
+      "commit": "725ce499aa9b71e38b7a2d0a9fbb6d7294a4079e",
+      "name": "dep-lolhtml",
+      "purpose": "Verified upstream dependency source archive for the pinned Bun build",
+      "repository": "oven-sh/lol-html",
+      "role": "dependency",
+      "sha256": "afd83edbe1a2d4accb72e869cd4218bb8665fda2b7cb2c5106fc4be80001a748",
+      "size": 570130,
+      "url": "https://github.com/oven-sh/lol-html/archive/725ce499aa9b71e38b7a2d0a9fbb6d7294a4079e.tar.gz",
+      "version": "725ce499aa9b"
+    },
+    {
+      "commit": "91567706c41c0d97ab8dc576873ecd472d7869fa",
+      "name": "dep-lsqpack",
+      "purpose": "Verified upstream dependency source archive for the pinned Bun build",
+      "repository": "litespeedtech/ls-qpack",
+      "role": "dependency",
+      "sha256": "1e8f7a69a9aee3970cb3fa8fbc22e2df00b7daf8f2b51daf35f50001e6c6943c",
+      "size": 709247,
+      "url": "https://github.com/litespeedtech/ls-qpack/archive/91567706c41c0d97ab8dc576873ecd472d7869fa.tar.gz",
+      "version": "91567706c41c"
+    },
+    {
+      "commit": "f52c00172e04f9b889ab9e28d21e5d1805133cfb",
+      "name": "dep-lsquic",
+      "purpose": "Verified upstream dependency source archive for the pinned Bun build",
+      "repository": "litespeedtech/lsquic",
+      "role": "dependency",
+      "sha256": "c569b3c48b59f3dfa0b8e8efde181c599317b7b969e9818ad7b7c37931e3b514",
+      "size": 1984109,
+      "url": "https://github.com/litespeedtech/lsquic/archive/f52c00172e04f9b889ab9e28d21e5d1805133cfb.tar.gz",
+      "version": "f52c00172e04"
+    },
+    {
+      "commit": "5945551d9ea1e3c83dbf5b198b00a3ec51aee395",
+      "name": "dep-mimalloc",
+      "purpose": "Verified upstream dependency source archive for the pinned Bun build",
+      "repository": "oven-sh/mimalloc",
+      "role": "dependency",
+      "sha256": "da1ce8c714ec7e5a11d2074eacdc13d943954a5798b25ed900098b1bc886ebc4",
+      "size": 1772956,
+      "url": "https://github.com/oven-sh/mimalloc/archive/5945551d9ea1e3c83dbf5b198b00a3ec51aee395.tar.gz",
+      "version": "5945551d9ea1"
+    },
+    {
+      "commit": "ed81866f163f0c7026aa6fd8388adf37242eb32a",
+      "name": "dep-rust-argon2",
+      "purpose": "Verified upstream dependency source archive for the pinned Bun build",
+      "repository": "sru-systems/rust-argon2",
+      "role": "dependency",
+      "sha256": "e77c797444f191faf488d49c76c4f45c10b3d9275e0364ee10b6d05cfbe57baf",
+      "size": 30025,
+      "url": "https://github.com/sru-systems/rust-argon2/archive/ed81866f163f0c7026aa6fd8388adf37242eb32a.tar.gz",
+      "version": "ed81866f163f"
+    },
+    {
+      "commit": "05f0fafaa3be31e31d7b4b5c17dc60f62c991171",
+      "name": "dep-tinycc",
+      "purpose": "Verified upstream dependency source archive for the pinned Bun build",
+      "repository": "oven-sh/tinycc",
+      "role": "dependency",
+      "sha256": "50750680312923a59fdd36ae41f7091d8e35e51909d0e0b25b0b33ea9534bc08",
+      "size": 1036641,
+      "url": "https://github.com/oven-sh/tinycc/archive/05f0fafaa3be31e31d7b4b5c17dc60f62c991171.tar.gz",
+      "version": "05f0fafaa3be"
     },
     {
       "license": "MIT OR Apache-2.0",
@@ -158,6 +246,16 @@
       "target": "x86_64-unknown-linux-musl",
       "url": "https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-linux.zip",
       "version": "1.13.2"
+    },
+    {
+      "license": "MIT",
+      "name": "nodejs-headers",
+      "purpose": "Node.js headers for Bun's pinned N-API compatibility surface",
+      "role": "dependency",
+      "sha256": "a983cdcea96e85d137b9b807cc776bb5564fc9e3e1c9185d59bbfaa781efd08f",
+      "size": 10317866,
+      "url": "https://nodejs.org/dist/v26.12.1/node-v26.12.1-headers.tar.gz",
+      "version": "26.12.1"
     },
     {
       "channel": "nightly-2026-11-14",

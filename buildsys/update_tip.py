@@ -42,6 +42,16 @@ NINJA_ASSETS = {
 }
 KACHE_PRODUCTS = ("kache", "kache-engine")
 RUST_PACKAGES = ("rustc", "cargo", "rust-std")
+DEPENDENCY_SOURCES = (
+    ("dep-boringssl", "oven-sh/boringssl", "fe703e9faa3bfd22b04eb192066856557b7e015c"),
+    ("dep-highway", "google/highway", "2607d3b5b0113992fe84d3848859eae13b3b52c1"),
+    ("dep-lolhtml", "oven-sh/lol-html", "725ce499aa9b71e38b7a2d0a9fbb6d7294a4079e"),
+    ("dep-lsqpack", "litespeedtech/ls-qpack", "91567706c41c0d97ab8dc576873ecd472d7869fa"),
+    ("dep-lsquic", "litespeedtech/lsquic", "f52c00172e04f9b889ab9e28d21e5d1805133cfb"),
+    ("dep-mimalloc", "oven-sh/mimalloc", "5945551d9ea1e3c83dbf5b198b00a3ec51aee395"),
+    ("dep-rust-argon2", "sru-systems/rust-argon2", "ed81866f163f0c7026aa6fd8388adf37242eb32a"),
+    ("dep-tinycc", "oven-sh/tinycc", "05f0fafaa3be31e31d7b4b5c17dc60f62c991171"),
+)
 USER_AGENT = {"User-Agent": "laputa-bun-build/0.1"}
 
 
@@ -54,6 +64,7 @@ class SourceFacts:
     version: str
     rust_channel: str
     webkit_revision: str
+    nodejs_version: str
 
 
 def fetch_bytes(url: str, *, head: bool = False) -> bytes:
@@ -152,6 +163,54 @@ def download_initial(url: str, root: Path, revision: str) -> tuple[Path, str, in
         raise UpdateError(f"cannot download Bun source archive: {error}") from error
 
 
+def download_measured(name: str, url: str, root: Path) -> tuple[Path, str, int]:
+    scratch = root / ".work" / "update"
+    scratch.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary_name = tempfile.mkstemp(prefix=f"{name}.", suffix=".download", dir=scratch)
+    temporary = Path(temporary_name)
+    try:
+        digest = hashlib.sha256()
+        size = 0
+        request = urllib.request.Request(url, headers=USER_AGENT)
+        with urllib.request.urlopen(request, timeout=300) as response, os.fdopen(descriptor, "wb") as output:
+            while chunk := response.read(1 << 20):
+                digest.update(chunk)
+                size += len(chunk)
+                output.write(chunk)
+        sha256 = digest.hexdigest()
+        filename = urllib.parse.urlsplit(url).path.rsplit("/", 1)[-1]
+        final = root / ".work" / "downloads" / sha256 / filename
+        final.parent.mkdir(parents=True, exist_ok=True)
+        if final.exists():
+            final.unlink()
+        os.replace(temporary, final)
+        return final, sha256, size
+    except OSError as error:
+        temporary.unlink(missing_ok=True)
+        raise UpdateError(f"cannot download {name}: {error}") from error
+
+
+def verified_archive_metadata(root: Path, name: str, url: str) -> tuple[str, int]:
+    lock_path = root / "sources.lock.json"
+    if lock_path.exists():
+        try:
+            existing = locks.load_sources(lock_path).get(name)
+        except locks.LockError:
+            existing = None
+        if existing is not None and existing.url == url:
+            filename = urllib.parse.urlsplit(url).path.rsplit("/", 1)[-1]
+            destination = root / ".work" / "downloads" / existing.sha256 / filename
+            try:
+                locks.fetch_input(existing, destination)
+            except locks.FetchError as error:
+                raise UpdateError(str(error)) from error
+            if existing.size is None:
+                raise UpdateError(f"locked input {name} lacks a byte size")
+            return existing.sha256, existing.size
+    _path, sha256, size = download_measured(name, url, root)
+    return sha256, size
+
+
 def cached_source(root: Path, revision: str, url: str) -> tuple[Path, str, int]:
     lock_path = root / "sources.lock.json"
     if lock_path.exists():
@@ -178,6 +237,7 @@ def read_source_facts(archive: Path) -> SourceFacts:
         "package.json": "package",
         "rust-toolchain.toml": "rust",
         "scripts/build/deps/webkit.ts": "webkit",
+        "scripts/build/ci-images/spec.ts": "spec",
     }
     with tarfile.open(archive, "r:gz") as tar:
         for member in tar:
@@ -203,13 +263,20 @@ def read_source_facts(archive: Path) -> SourceFacts:
         version = package["version"]
         rust_text = found["rust"].decode()
         webkit_text = found["webkit"].decode()
+        spec_text = found["spec"].decode()
     except (json.JSONDecodeError, KeyError, TypeError, UnicodeDecodeError) as error:
         raise UpdateError(f"cannot parse Bun source facts: {error}") from error
     channel = re.search(r'^\s*channel\s*=\s*"([^"]+)"', rust_text, re.MULTILINE)
     webkit = re.search(r'WEBKIT_VERSION\s*=\s*"([0-9a-f]{40})"', webkit_text)
-    if not isinstance(version, str) or channel is None or webkit is None:
+    nodejs = re.search(r'nodejs:\s*\{\s*version:\s*"([^"]+)"', spec_text)
+    if not isinstance(version, str) or channel is None or webkit is None or nodejs is None:
         raise UpdateError("Bun source facts are incomplete")
-    return SourceFacts(version=version, rust_channel=channel.group(1), webkit_revision=webkit.group(1))
+    return SourceFacts(
+        version=version,
+        rust_channel=channel.group(1),
+        webkit_revision=webkit.group(1),
+        nodejs_version=nodejs.group(1),
+    )
 
 
 def parse_sums(text: str) -> dict[str, str]:
@@ -375,7 +442,28 @@ def tool_document() -> dict[str, object]:
     return {"schema": 1, "tools": entries}
 
 
+def resolve_dependency_sources(root: Path, facts: SourceFacts) -> list[dict[str, object]]:
+    entries: list[dict[str, object]] = []
+    repositories = [(name, repo, commit) for name, repo, commit in DEPENDENCY_SOURCES]
+    for name, repository, commit in repositories:
+        url = f"https://github.com/{repository}/archive/{commit}.tar.gz"
+        sha256, size = verified_archive_metadata(root, name, url)
+        entries.append(input_entry(
+            name, commit[:12], url, sha256, size, "dependency", None,
+            repository=repository, commit=commit,
+            purpose="Verified upstream dependency source archive for the pinned Bun build",
+        ))
+    node_url = f"https://nodejs.org/dist/v{facts.nodejs_version}/node-v{facts.nodejs_version}-headers.tar.gz"
+    sha256, size = verified_archive_metadata(root, "nodejs-headers", node_url)
+    entries.append(input_entry(
+        "nodejs-headers", facts.nodejs_version, node_url, sha256, size, "dependency", None,
+        license="MIT", purpose="Node.js headers for Bun's pinned N-API compatibility surface",
+    ))
+    return entries
+
+
 def build_documents(
+    root: Path,
     revision: str,
     branch: str,
     facts: SourceFacts,
@@ -389,7 +477,8 @@ def build_documents(
         "laputa-buildlib", BUILDLIB_VERSION, BUILDLIB_URL, BUILDLIB_SHA256, BUILDLIB_SIZE, "build-tool",
         license="Apache-2.0", purpose="Shared lock, download, target and release helpers",
     )
-    inputs = [source_entry, buildlib_entry, *bootstrap_entries, *rust_entries, *kache_entries, *ninja_entries]
+    dependency_entries = resolve_dependency_sources(root, facts)
+    inputs = [source_entry, buildlib_entry, *bootstrap_entries, *rust_entries, *kache_entries, *ninja_entries, *dependency_entries]
     inputs.sort(key=lambda item: str(item["name"]))
     sources = {"schema_version": 1, "inputs": inputs}
     bootstrap = {
@@ -401,6 +490,7 @@ def build_documents(
             "version": facts.version,
             "distribution_version": f"{facts.version}-dev.{revision[:8]}",
             "webkit_revision": facts.webkit_revision,
+            "nodejs_version": facts.nodejs_version,
         },
         "bootstrap": bootstrap_info,
         "rust": rust_info,
@@ -423,7 +513,7 @@ def update(root: Path) -> list[str]:
         "bun", facts.version, source_url, sha256, size, "source", None,
         revision=revision, license="MIT", purpose="Bun upstream source archive at the immutable candidate commit",
     )
-    sources, bootstrap, tools_document = build_documents(revision, branch, facts, source_entry)
+    sources, bootstrap, tools_document = build_documents(root, revision, branch, facts, source_entry)
     changed: list[str] = []
     for name, document in (
         ("sources.lock.json", sources),

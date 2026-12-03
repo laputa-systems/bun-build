@@ -122,6 +122,7 @@ class ResolverUnitTest(unittest.TestCase):
             "bun-deadbeef/package.json": b'{"version":"1.4.6"}',
             "bun-deadbeef/rust-toolchain.toml": b'[toolchain]\nchannel = "nightly-2026-11-14"\n',
             "bun-deadbeef/scripts/build/deps/webkit.ts": b'export const WEBKIT_VERSION = "0a29185701b5388b499ea9112f5003a3549e3423";\n',
+            "bun-deadbeef/scripts/build/ci-images/spec.ts": b'nodejs: {\n  version: "26.12.1",\n},\n',
         }
         with tarfile.open(archive, "w:gz") as tar:
             for name, payload in files.items():
@@ -130,7 +131,7 @@ class ResolverUnitTest(unittest.TestCase):
                 tar.addfile(member, io.BytesIO(payload))
         self.assertEqual(
             read_source_facts(archive),
-            SourceFacts("1.4.6", "nightly-2026-11-14", "0a29185701b5388b499ea9112f5003a3549e3423"),
+            SourceFacts("1.4.6", "nightly-2026-11-14", "0a29185701b5388b499ea9112f5003a3549e3423", "26.12.1"),
         )
 
     def test_parse_sums_requires_sha256_lines(self):
