@@ -125,6 +125,29 @@ class NinjaParityTest(unittest.TestCase):
         for name in ("oracle", "gluon"):
             self.assertEqual((root / name / "artifact").read_text(), "artifact")
 
+
+    def test_build_rule_may_follow_a_line_continuation_like_oracle(self):
+        root = scratch(self)
+        results = []
+        for name, executable in (("oracle", self.oracle), ("gluon", self.gluon)):
+            directory = root / name
+            directory.mkdir()
+            (directory / "build.ninja").write_text(
+                "rule mkdir_stamp\n"
+                "  command = mkdir -p $dir && touch $out\n"
+                "build obj/.dir: $\n"
+                "    mkdir_stamp\n"
+                "  dir = obj\n",
+                encoding="utf-8",
+            )
+            result = run_ninja(executable, directory, "obj/.dir")
+            results.append((result, directory))
+        self.assertEqual(results[0][0].returncode, 0, results[0][0].stderr + results[0][0].stdout)
+        self.assertEqual(results[1][0].returncode, results[0][0].returncode, results[1][0].stderr + results[1][0].stdout)
+        for _result, directory in results:
+            self.assertTrue((directory / "obj").is_dir())
+            self.assertTrue((directory / "obj" / ".dir").is_file())
+
     def test_manifest_regeneration_restat_and_second_noop_match_oracle(self):
         root = scratch(self)
         outputs = []

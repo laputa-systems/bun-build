@@ -196,9 +196,26 @@ def cmd_update_tip(_args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_offline_graph_case(target: str | None) -> int:
+    try:
+        resolved = resolve_target(target)
+    except shared_targets.UnsupportedTargetError as error:
+        return fail(str(error), 2)
+    try:
+        result = bunbuild.offline_graph(REPO_ROOT, resolved)
+    except (bunbuild.BunBuildError, toolchain.ToolchainError, webkit.WebKitError, inventory.InventoryError, fetch.FetchInputsError, InputContractError, OSError) as error:
+        return fail(str(error))
+    targets = result["offline_targets"]
+    assert isinstance(targets, list)
+    print(f"offline-graph ok: {resolved} built " + ", ".join(str(target) for target in targets))
+    return 0
+
+
 def cmd_controller_test(args: argparse.Namespace) -> int:
     loader = unittest.TestLoader()
     case = args.case or "all"
+    if case == "offline-graph":
+        return cmd_offline_graph_case(os.environ.get("TARGET"))
     if case == "all":
         suite = loader.discover(str(REPO_ROOT / "tests"), pattern="test_*.py")
     else:
