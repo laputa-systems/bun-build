@@ -6,9 +6,9 @@ import shutil
 import tarfile
 from pathlib import Path
 
-from buildlib import hashing
+from buildlib import hashing, release
 
-from buildsys import product, qualify
+from buildsys import product, qualify, releaseflow
 
 
 class VerifyError(Exception):
@@ -29,33 +29,22 @@ def _safe_extract(archive: Path, destination: Path) -> None:
         bundle.extractall(destination, filter="data")
 
 
-def verify(root: Path, triple: str) -> dict[str, object]:
+def verify(root: Path, triple: str, dist: Path | None = None) -> dict[str, object]:
     facts = product.upstream_facts(root)
-    dist = root / "dist" / triple
-    archive = dist / product.archive_name(facts["version"], triple)
-    manifest_path = dist / product.manifest_name(facts["version"], triple)
-    if not archive.is_file():
-        raise VerifyError(f"missing packaged archive; run package first: {archive}")
-    if not manifest_path.is_file():
-        raise VerifyError(f"missing package manifest; run package first: {manifest_path}")
+    directory = root / "dist" / triple if dist is None else dist
     try:
-        manifest: object = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except ValueError as error:
-        raise VerifyError(f"invalid package manifest {manifest_path}: {error}") from error
-    if not isinstance(manifest, dict):
-        raise VerifyError(f"invalid package manifest {manifest_path}: expected an object")
-    target = manifest.get("target")
-    if not isinstance(target, str):
-        raise VerifyError(f"invalid package manifest {manifest_path}: target is not a string")
-    archive_sha256 = hashing.sha256_file(archive)
-    if manifest.get("sha256") != archive_sha256:
-        raise VerifyError("packaged archive no longer matches its manifest SHA-256")
-    if manifest.get("size") != archive.stat().st_size:
-        raise VerifyError("packaged archive no longer matches its manifest size")
-    if target != triple:
-        raise VerifyError(f"package manifest is not for target {triple}")
+        if (directory / release.CHECKSUMS_NAME).exists():
+            releaseflow.check_release(directory, [triple])
+        archive, _, manifest = releaseflow.check_archive(directory, triple)
+    except releaseflow.ReleaseFlowError as error:
+        raise VerifyError(str(error)) from error
+    if archive.name != product.archive_name(facts["version"], triple):
+        raise VerifyError(f"packaged archive {archive.name} is not the pinned Bun version {facts['version']}")
     if manifest.get("source_revision") != facts["revision"]:
         raise VerifyError("package manifest does not name the pinned upstream Bun revision")
+    if manifest.get("sources_lock_sha256") != hashing.sha256_file(root / "sources.lock.json"):
+        raise VerifyError("package manifest does not name this checkout's sources.lock.json")
+    archive_sha256 = hashing.sha256_file(archive)
 
     verification_root = root / ".work" / "verify" / triple
     extraction = verification_root / "extracted"

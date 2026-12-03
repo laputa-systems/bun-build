@@ -37,8 +37,22 @@ sealed test. Cases that build or run Bun:
 | `cache` | Cold and warm kache builds match cache-off bytes, and the warm build restores without recompiling. |
 | `product` | The built executable passes the functional and binary qualification suite. |
 | `qualification-harness` | Wrong identity, changed bytes, missing capabilities and cache mismatches fail. |
+| `workflow-contract` | Unchanged candidates deduplicate, changed inputs requalify, failed candidates are kept, only default-branch dispatches release, and assembled bytes are the built bytes. |
 
 `verify` extracts the packaged archive and runs the same qualification suite on
 the extracted executable.
+
+## Workflows
+
+- `ci` runs the sealed controller tests and `lint` runs `make lint` on every push and pull request.
+- `tip-check` runs daily and on demand. It resolves upstream Bun's tip with `update-tip` and computes the
+  candidate identity (`build.py candidate-id`: the digests of every lock file and patch). It skips a
+  candidate that an earlier run already qualified. Otherwise it builds, qualifies, packages and verifies
+  each target. A failed target uploads the candidate's locks and its logs as `failed-candidate-*`. Only a
+  run where every target passes records the candidate as qualified.
+- `release` runs only on a manual dispatch of the default branch. After green CI it builds and verifies
+  each target, then assembles `dist/release` with `build.py assemble`. Every target re-qualifies the exact
+  assembled archive with `build.py verify --dist dist/release`. The workflow then publishes the archives,
+  manifests and `SHA256SUMS` as the prerelease `release-<commit>` and checks the published checksums.
 
 The active plan and resume handoff live in [docs/roadmap.md](docs/roadmap.md).

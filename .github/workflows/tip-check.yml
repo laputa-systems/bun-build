@@ -1,0 +1,127 @@
+name: tip-check
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: tip-check
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+jobs:
+  resolve:
+    name: Resolve upstream tip
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      candidate: ${{ steps.identity.outputs.candidate }}
+      qualified: ${{ steps.marker.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve the candidate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TMPDIR: ${{ github.workspace }}/.work/tmp
+        run: |
+          mkdir -p "$TMPDIR"
+          make update-tip
+      - name: Compute the candidate identity
+        id: identity
+        run: echo "candidate=$(sh bootstrap/buildlib-run -- build.py candidate-id)" >> "$GITHUB_OUTPUT"
+      - name: Look up an earlier qualification of this candidate
+        id: marker
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .work/qualified
+          key: qualified-${{ steps.identity.outputs.candidate }}
+          lookup-only: true
+      - name: Report deduplication
+        if: steps.marker.outputs.cache-hit == 'true'
+        env:
+          CANDIDATE: ${{ steps.identity.outputs.candidate }}
+        run: echo "candidate $CANDIDATE is already qualified; skipping the build" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate-${{ steps.identity.outputs.candidate }}
+          path: |
+            sources.lock.json
+            bootstrap.lock.json
+          if-no-files-found: error
+
+  qualify:
+    name: Qualify (${{ matrix.target }})
+    needs: resolve
+    if: needs.resolve.outputs.qualified != 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: xcode-27
+            target: aarch64-apple-darwin
+          - runner: ubuntu-26.04
+            target: x86_64-unknown-linux-musl
+          - runner: ubuntu-26.04-arm
+            target: aarch64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: candidate-${{ needs.resolve.outputs.candidate }}
+          path: .
+      - name: Confirm the candidate identity
+        env:
+          CANDIDATE: ${{ needs.resolve.outputs.candidate }}
+        run: test "$(sh bootstrap/buildlib-run -- build.py candidate-id)" = "$CANDIDATE"
+      - uses: ./.github/actions/build-target
+        with:
+          target: ${{ matrix.target }}
+      - name: Preserve the failed candidate
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failed-candidate-${{ needs.resolve.outputs.candidate }}-${{ matrix.target }}-${{ github.run_attempt }}
+          path: |
+            sources.lock.json
+            bootstrap.lock.json
+            .work/src/*/build/release-local/*.log
+            .work/qualify/${{ matrix.target }}/qualification.json
+            .work/verify/${{ matrix.target }}/qualification/qualification.json
+          if-no-files-found: warn
+
+  record:
+    name: Record the qualified candidate
+    needs: [resolve, qualify]
+    if: needs.resolve.outputs.qualified != 'true'
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Write the qualification marker
+        env:
+          CANDIDATE: ${{ needs.resolve.outputs.candidate }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          mkdir -p .work/qualified
+          printf '{"candidate": "%s", "run": "%s"}\n' "$CANDIDATE" "$RUN_URL" > .work/qualified/candidate.json
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .work/qualified
+          key: qualified-${{ needs.resolve.outputs.candidate }}

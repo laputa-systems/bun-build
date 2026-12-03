@@ -1,0 +1,31 @@
+name: Build and qualify one target
+description: Fetch, probe, build, qualify, package and verify Bun for one target.
+
+inputs:
+  target:
+    description: Rust target triple
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Allow unprivileged network namespaces
+      if: runner.os == 'Linux'
+      shell: bash -euo pipefail {0}
+      run: |
+        if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        fi
+
+    - name: Build, qualify, package and verify
+      shell: bash -euo pipefail {0}
+      env:
+        TARGET: ${{ inputs.target }}
+        TMPDIR: ${{ github.workspace }}/.work/tmp
+      run: |
+        mkdir -p "$TMPDIR"
+        if [[ "$RUNNER_OS" == macOS ]]; then jobs=$(sysctl -n hw.ncpu); else jobs=$(nproc); fi
+        make doctor TARGET="$TARGET"
+        make build TARGET="$TARGET" JOBS="$jobs"
+        make test CASE=product TARGET="$TARGET"
+        make package verify TARGET="$TARGET"

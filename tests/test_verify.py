@@ -30,6 +30,7 @@ class VerifyTest(unittest.TestCase):
                 "webkit_revision": "0a29185701b5388b499ea9112f5003a3549e3423",
             }
         }), encoding="utf-8")
+        (root / "sources.lock.json").write_text('{"schema_version": 1, "inputs": []}\n', encoding="utf-8")
         triple = "aarch64-apple-darwin"
         tree = root / "tree"
         (tree / "bin").mkdir(parents=True)
@@ -50,7 +51,7 @@ exit 1
             version="1.4.6-dev.eb788fcf",
             target=triple,
             source_revision="eb788fcfeac80f6e701a25086672237775e02fe3",
-            sources_lock_sha256="0" * 64,
+            sources_lock_sha256=hashing.sha256_file(root / "sources.lock.json"),
             extra={"archive": archive.name, "sha256": hashing.sha256_file(archive), "size": archive.stat().st_size},
         )
         release.write_manifest(dist, manifest)

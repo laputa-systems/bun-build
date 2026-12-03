@@ -21,6 +21,7 @@ from buildsys import (
     inventory,
     product,
     qualify,
+    releaseflow,
     toolchain,
     update_tip,
     webkit,
@@ -127,7 +128,29 @@ COMMAND_SPECS = (
                 "target triple; defaults to the native target",
                 "native target",
             ),
+            OptionSpec("--dist", "DIR", "directory holding the archive, manifest and optional SHA256SUMS", "dist/<target>"),
         ),
+    ),
+    CommandSpec(
+        "candidate-id",
+        "print the immutable identity of the locked input candidate",
+        "candidate-id",
+    ),
+    CommandSpec(
+        "release-preflight",
+        "reject a release that is not a manual dispatch of the default branch",
+        "release-preflight --event workflow_dispatch --ref refs/heads/main --default-branch main",
+        (
+            OptionSpec("--event", "NAME", "triggering GitHub event", "none"),
+            OptionSpec("--ref", "REF", "triggering Git ref", "none"),
+            OptionSpec("--default-branch", "BRANCH", "repository default branch", "none"),
+        ),
+    ),
+    CommandSpec(
+        "assemble",
+        "collect verified per-target archives into dist/release with SHA256SUMS",
+        "assemble --targets x86_64-unknown-linux-musl,aarch64-apple-darwin",
+        (OptionSpec("--targets", "TRIPLES", "comma-separated target triples", "every release target"),),
     ),
     CommandSpec(
         "update-tip",
@@ -239,10 +262,37 @@ def cmd_package(args: argparse.Namespace) -> int:
 
 def cmd_verify(args: argparse.Namespace) -> int:
     try:
-        record = bunverify.verify(REPO_ROOT, args.target)
+        record = bunverify.verify(REPO_ROOT, args.target, Path(args.dist).resolve() if args.dist else None)
     except (bunverify.VerifyError, OSError) as error:
         return fail(str(error))
     print(f"verified: {record['archive']}")
+    return 0
+
+
+def cmd_candidate_id(_args: argparse.Namespace) -> int:
+    try:
+        print(releaseflow.candidate_identity(REPO_ROOT))
+    except (releaseflow.ReleaseFlowError, OSError) as error:
+        return fail(str(error))
+    return 0
+
+
+def cmd_release_preflight(args: argparse.Namespace) -> int:
+    try:
+        releaseflow.check_release_ref(args.event or "", args.ref or "", args.default_branch or "")
+    except releaseflow.ReleaseFlowError as error:
+        return fail(str(error))
+    print(f"release ref ok: {args.ref}")
+    return 0
+
+
+def cmd_assemble(args: argparse.Namespace) -> int:
+    try:
+        triples = [shared_targets.target_for_triple(raw).triple for raw in args.targets.split(",")] if args.targets else list(shared_targets.TRIPLES)
+        destination = releaseflow.assemble(REPO_ROOT, triples)
+    except (releaseflow.ReleaseFlowError, shared_targets.UnsupportedTargetError, product.ProductError, OSError) as error:
+        return fail(str(error))
+    print(f"assembled: {destination} ({len(triples)} targets)")
     return 0
 
 
@@ -401,6 +451,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "verify":
             return cmd_verify(args)
         return cmd_build(args)
+    if args.command == "candidate-id":
+        return cmd_candidate_id(args)
+    if args.command == "release-preflight":
+        return cmd_release_preflight(args)
+    if args.command == "assemble":
+        return cmd_assemble(args)
     if args.command == "update-tip":
         return cmd_update_tip(args)
     if args.command == "controller-test":

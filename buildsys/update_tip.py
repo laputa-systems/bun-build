@@ -75,8 +75,15 @@ class IcuFacts:
     sha256: str
 
 
+def request_headers(url: str) -> dict[str, str]:
+    token = os.environ.get("GITHUB_TOKEN")
+    if token and url.startswith("https://api.github.com/"):
+        return {**USER_AGENT, "Authorization": f"Bearer {token}"}
+    return USER_AGENT
+
+
 def fetch_bytes(url: str, *, head: bool = False) -> bytes:
-    request = urllib.request.Request(url, headers=USER_AGENT, method="HEAD" if head else "GET")
+    request = urllib.request.Request(url, headers=request_headers(url), method="HEAD" if head else "GET")
     with urllib.request.urlopen(request, timeout=120) as response:
         return response.read() if not head else b""
 
