@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -64,6 +66,116 @@ def prepare_nodejs_headers(root: Path, triple: str, inputs: dict[str, Path], cac
     return destination
 
 
+def _checked_run(argv: list[str], *, cwd: Path, env: dict[str, str], log: Path) -> None:
+    result = subprocess.run(argv, cwd=cwd, env=env, text=True, capture_output=True, check=False)
+    with log.open("a", encoding="utf-8") as output:
+        output.write("$ " + " ".join(argv) + "\n")
+        output.write(result.stdout)
+        output.write(result.stderr)
+    if result.returncode != 0:
+        raise BunBuildError(f"command failed ({result.returncode}) while preparing ICU; log: {log}\n{result.stdout}{result.stderr}")
+
+
+def prepare_icu(
+    root: Path,
+    triple: str,
+    inputs: dict[str, Path],
+    webkit_source: Path,
+    llvm_bin: Path,
+    sysroot: Path | None,
+    jobs: int = 2,
+) -> Path:
+    if triple != "x86_64-unknown-linux-musl":
+        raise BunBuildError(f"controlled ICU compilation is not yet qualified for {triple}")
+    archive = inputs.get("icu4c")
+    if archive is None:
+        raise BunBuildError("missing icu4c input")
+    source_json = webkit_source / "icu" / "source.json"
+    if not source_json.is_file():
+        raise BunBuildError(f"WebKit ICU provenance is missing: {source_json}")
+    digest = hashlib.sha256()
+    for path in (
+        archive,
+        source_json,
+        webkit_source / "icu" / "udata-decompress-hook.patch",
+        webkit_source / "icu" / "decnum-allocation-failure.patch",
+    ):
+        if not path.is_file():
+            raise BunBuildError(f"ICU identity input is missing: {path}")
+        digest.update(path.name.encode("utf-8") + b"\0" + path.read_bytes() + b"\0")
+    digest.update(llvm_bin.parent.name.encode("utf-8") + b"\0")
+    digest.update((sysroot.name if sysroot is not None else "no-sysroot").encode("utf-8") + b"\0")
+    key = digest.hexdigest()[:16]
+    output = root / ".work" / "icu" / triple / key
+    install = output / "install"
+    marker = install / ".buildsys-complete"
+    if marker.is_file():
+        return install
+    if output.exists():
+        shutil.rmtree(output)
+    source_tree = output / "source-tree"
+    output.mkdir(parents=True)
+    toolchain.extract_tar(archive, source_tree)
+    icu_source = source_tree / "source"
+    if not (icu_source / "configure").is_file():
+        raise BunBuildError(f"ICU extraction did not produce a configure script: {icu_source}")
+    env = dict(os.environ)
+    # GNU make propagates command-line variables to recursive make through
+    # MAKEFLAGS. ICU uses TARGET for each library/executable name, so the
+    # controller's TARGET=x86_64-... must not leak into its build.
+    env.pop("MAKEFLAGS", None)
+    env.pop("MFLAGS", None)
+    env.pop("TARGET", None)
+    target = "x86_64-alpine-linux-musl"
+    triple_flags = f"--target={target}" + (f" --sysroot={sysroot}" if sysroot else "")
+    env["PATH"] = f"{llvm_bin}:" + env.get("PATH", "")
+    env.update({
+        "CC": f"{llvm_bin / 'clang'} {triple_flags}",
+        "CXX": f"{llvm_bin / 'clang++'} {triple_flags}",
+        "AR": str(llvm_bin / "llvm-ar"),
+        "RANLIB": str(llvm_bin / "llvm-ranlib"),
+        "LDFLAGS": f"-fuse-ld=lld -L{llvm_bin.parent / 'lib'}",
+        "CFLAGS": "-O2 -fPIC -DU_STATIC_IMPLEMENTATION=1",
+        "CXXFLAGS": "-O2 -fPIC -DU_STATIC_IMPLEMENTATION=1 -DUCONFIG_NO_LEGACY_CONVERSION=1 -std=c++20 -fno-exceptions",
+    })
+    log = output / "icu-build.log"
+    for patch_name in ("udata-decompress-hook.patch", "decnum-allocation-failure.patch"):
+        patch = webkit_source / "icu" / patch_name
+        if not patch.is_file():
+            raise BunBuildError(f"WebKit ICU patch is missing: {patch}")
+        patch_input = subprocess.run(
+            ["patch", "-s", "-p1", "-d", str(source_tree)],
+            input=patch.read_text(encoding="utf-8"),
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        if patch_input.returncode != 0:
+            raise BunBuildError(f"ICU patch failed: {patch_name}\n{patch_input.stdout}{patch_input.stderr}")
+    configure_args = [
+        "./configure",
+        f"--prefix={install}",
+        "--enable-static",
+        "--disable-shared",
+        "--disable-layoutex",
+        "--disable-layout",
+        "--with-data-packaging=static",
+        "--disable-samples",
+        "--disable-debug",
+        "--disable-tests",
+        "--disable-extras",
+        "--disable-icuio",
+    ]
+    _checked_run(configure_args, cwd=icu_source, env=env, log=log)
+    _checked_run(["make", f"-j{jobs}"], cwd=icu_source, env=env, log=log)
+    _checked_run(["make", "install"], cwd=icu_source, env=env, log=log)
+    for relative in ("include/unicode/uversion.h", "lib/libicudata.a", "lib/libicui18n.a", "lib/libicuuc.a"):
+        if not (install / relative).is_file():
+            raise BunBuildError(f"ICU installation lacks {relative}: {install}")
+    marker.write_text("ok\n", encoding="utf-8")
+    return install
+
+
 def prepare_build(root: Path, triple: str) -> dict[str, object]:
     inputs = toolchain._input_paths(root, triple)
     language = toolchain.prepare_language_inputs(root, triple)
@@ -73,9 +185,14 @@ def prepare_build(root: Path, triple: str) -> dict[str, object]:
     cmake_bin = toolchain.owned_tool_bin(root, "cmake", triple)
     git_bin = toolchain.owned_tool_bin(root, "git", triple)
     sysroot = toolchain.prepare_musl_sysroot(root, triple, inputs, llvm_bin) if triple.endswith("linux-musl") else None
-    build_root = root / ".work" / "build" / triple
+    source = language["source"]
+    assert isinstance(source, Path)
+    build_root = source / "build"
     cache_dir = root / ".work" / "build-cache" / triple
     nodejs = prepare_nodejs_headers(root, triple, inputs, cache_dir)
+    icu = None
+    if triple.endswith("linux-musl"):
+        icu = prepare_icu(root, triple, inputs, webkit_source, llvm_bin, sysroot)
     return {
         "inputs": inputs,
         "language": language,
@@ -88,10 +205,21 @@ def prepare_build(root: Path, triple: str) -> dict[str, object]:
         "build_dir": build_root / "release-local",
         "cache_dir": cache_dir,
         "nodejs_headers": nodejs,
+        "icu": icu,
     }
 
 
-def build_environment(prepared: dict[str, object], triple: str) -> dict[str, str]:
+def upstream_revision(root: Path) -> str:
+    try:
+        revision = json.loads((root / "bootstrap.lock.json").read_text(encoding="utf-8"))["upstream"]["revision"]
+    except (OSError, KeyError, TypeError, json.JSONDecodeError) as error:
+        raise BunBuildError(f"cannot read pinned Bun revision: {error}") from error
+    if not isinstance(revision, str) or len(revision) != 40:
+        raise BunBuildError(f"invalid pinned Bun revision: {revision!r}")
+    return revision
+
+
+def build_environment(prepared: dict[str, object], triple: str, root: Path) -> dict[str, str]:
     cache_dir = prepared["cache_dir"]
     assert isinstance(cache_dir, Path)
     language = prepared["language"]
@@ -120,6 +248,8 @@ def build_environment(prepared: dict[str, object], triple: str) -> dict[str, str
         "BUN_TOOLCHAIN_RUST": str(rust),
         "BUN_TOOLCHAIN_CARGO": str(rust / "bin" / "cargo"),
         "BUN_BUILD_NINJA": str(gluon_bin / "ninja"),
+        "BUN_BUILD_CCACHE": "off",
+        "GIT_SHA": upstream_revision(root),
         "BUN_WEBKIT_PATH": str(prepared["webkit"]),
         "BUN_BUILD_CACHE_DIR": str(prepared["cache_dir"]),
         "BUN_INSTALL_CACHE_DIR": str(language["bun_install_cache"]),
@@ -130,6 +260,8 @@ def build_environment(prepared: dict[str, object], triple: str) -> dict[str, str
     })
     if prepared["sysroot"] is not None:
         env["LINUX_MUSL_SYSROOT"] = str(prepared["sysroot"])
+    if prepared.get("icu") is not None:
+        env["BUN_ICU_ROOT"] = str(prepared["icu"])
     return env
 
 
@@ -157,7 +289,7 @@ def configure(root: Path, triple: str) -> dict[str, object]:
     ]
     if "abi" in target:
         args.append(f"--abi={target['abi']}")
-    env = build_environment(prepared, triple)
+    env = build_environment(prepared, triple, root)
     result = _run_logged(args, cwd=source, env=env, log=build_dir / "configure.log")
     ninja_file = build_dir / "build.ninja"
     if not ninja_file.is_file():
@@ -173,6 +305,36 @@ def configure(root: Path, triple: str) -> dict[str, object]:
     }
     write_json_atomic(build_dir / "buildsys-configure.json", manifest)
     return {"prepared": prepared, "env": env, "configure": result, "manifest": manifest}
+
+
+def offline_graph(root: Path, triple: str, jobs: int = 2) -> dict[str, object]:
+    if triple != "x86_64-unknown-linux-musl":
+        raise BunBuildError(f"offline graph acceptance is currently qualified only for x86_64-unknown-linux-musl, not {triple}")
+    unshare = shutil.which("unshare")
+    if unshare is None:
+        raise BunBuildError("offline graph acceptance requires Linux unshare")
+    configured = configure(root, triple)
+    prepared = configured["prepared"]
+    assert isinstance(prepared, dict)
+    build_dir = prepared["build_dir"]
+    assert isinstance(build_dir, Path)
+    env = configured["env"]
+    assert isinstance(env, dict)
+    ninja = env["BUN_BUILD_NINJA"]
+    targets = [
+        "codegen/removable_features.rs",
+        "obj/vendor/highway/hwy/abort.cc.o",
+    ]
+    log = build_dir / "offline-graph.log"
+    command = [unshare, "-Urn", ninja, "-C", str(build_dir), f"-j{jobs}", *targets]
+    result = subprocess.run(command, cwd=root, env=env, text=True, capture_output=True, check=False)
+    log.write_text("$ " + " ".join(command) + "\n" + result.stdout + result.stderr, encoding="utf-8")
+    if result.returncode != 0:
+        raise BunBuildError(f"offline graph build failed ({result.returncode}); log: {log}\n{result.stdout}{result.stderr}")
+    missing = [target for target in targets if not (build_dir / target).is_file()]
+    if missing:
+        raise BunBuildError(f"offline graph build did not produce {missing}; log: {log}")
+    return {**configured, "offline_log": log, "offline_targets": targets}
 
 
 def build(root: Path, triple: str, jobs: int) -> dict[str, object]:

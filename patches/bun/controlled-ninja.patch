@@ -33,3 +33,17 @@
    const say = (line: string) => process.stderr.write(`${nameColor("ninja", "[ninja]")} ${line}\n`);
    const pinned = presentNinja(cfg) ?? (await fetchNinja(cfg, say));
    if (pinned === undefined) return "ninja";
+--- a/scripts/build/tools.ts
++++ b/scripts/build/tools.ts
+@@ -673,4 +673,9 @@
+ 
+-  // ccache: optional. If found, used as compiler launcher.
+-  const ccache = findTool({ names: ["ccache"], required: false })?.path;
++  // ccache: optional. If found, used as compiler launcher. A controlled build can
++  // select one explicitly or disable the incidental host probe with "off".
++  const ccacheOverride = process.env.BUN_BUILD_CCACHE;
++  const ccache =
++    ccacheOverride === "off"
++      ? undefined
++      : (ccacheOverride ?? findTool({ names: ["ccache"], required: false })?.path);
+ 
