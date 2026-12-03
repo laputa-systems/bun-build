@@ -3,12 +3,12 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
-from typing import cast
 
 from buildlib import hashing, release
 
-from buildsys import product, verify
+from buildsys import product, qualify, verify
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -56,13 +56,32 @@ exit 1
         release.write_manifest(dist, manifest)
         return root
 
-    def test_verify_extracts_and_checks_version_revision_javascript_and_typescript(self):
+    def test_verify_qualifies_the_extracted_executable(self):
         root = self.fixture_root()
-        record = verify.verify(root, "aarch64-apple-darwin")
-        checks = cast(list[dict[str, object]], record["checks"])
-        self.assertEqual([check["name"] for check in checks], ["version", "revision", "javascript", "typescript"])
-        self.assertTrue(all(check["exit"] == 0 for check in checks))
+        with unittest.mock.patch.object(qualify, "qualify", return_value={"checks": []}) as qualified:
+            record = verify.verify(root, "aarch64-apple-darwin")
+        executable = qualified.call_args.args[2]
+        self.assertEqual(executable, root / ".work" / "verify" / "aarch64-apple-darwin" / "extracted" / "bun" / "bin" / "bun")
+        self.assertEqual(qualified.call_args.kwargs, {"upstream_version": "1.4.6", "revision": "eb788fcfeac80f6e701a25086672237775e02fe3"})
+        self.assertEqual(record["qualification"], {"checks": []})
         self.assertTrue((root / ".work" / "verify" / "aarch64-apple-darwin" / "verify-record.json").is_file())
+
+    def test_verify_fails_when_qualification_fails(self):
+        root = self.fixture_root()
+        with (
+            unittest.mock.patch.object(qualify, "qualify", side_effect=qualify.QualificationError("sqlite: missing")),
+            self.assertRaisesRegex(verify.VerifyError, "sqlite: missing"),
+        ):
+            verify.verify(root, "aarch64-apple-darwin")
+
+    def test_verify_rejects_a_manifest_for_another_source_revision(self):
+        root = self.fixture_root()
+        manifest_path = root / "dist" / "aarch64-apple-darwin" / product.manifest_name("1.4.6-dev.eb788fcf", "aarch64-apple-darwin")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["source_revision"] = "0" * 40
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaisesRegex(verify.VerifyError, "pinned upstream Bun revision"):
+            verify.verify(root, "aarch64-apple-darwin")
 
     def test_verify_rejects_archive_bytes_that_no_longer_match_the_manifest(self):
         root = self.fixture_root()

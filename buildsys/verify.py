@@ -3,13 +3,12 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import subprocess
 import tarfile
 from pathlib import Path
 
 from buildlib import hashing
 
-from buildsys import product
+from buildsys import product, qualify
 
 
 class VerifyError(Exception):
@@ -28,16 +27,6 @@ def _safe_extract(archive: Path, destination: Path) -> None:
             if name.startswith("/") or ".." in Path(name).parts:
                 raise VerifyError(f"unsafe archive member: {name}")
         bundle.extractall(destination, filter="data")
-
-
-def _run(arguments: list[str], cwd: Path) -> dict[str, object]:
-    result = subprocess.run(arguments, cwd=cwd, text=True, capture_output=True, timeout=30, check=False)
-    return {
-        "arguments": arguments,
-        "exit": result.returncode,
-        "stdout": result.stdout,
-        "stderr": result.stderr,
-    }
 
 
 def verify(root: Path, triple: str) -> dict[str, object]:
@@ -76,31 +65,23 @@ def verify(root: Path, triple: str) -> dict[str, object]:
         raise VerifyError(f"archive extraction did not produce an executable bun: {executable}")
 
     upstream_version = facts["version"].split("-dev.", 1)[0]
-    expected_revision = f"{upstream_version}+{facts['revision'][:9]}"
-    checks: list[dict[str, object]] = []
-    expectations = [
-        ("version", [str(executable), "--version"], upstream_version + "\n"),
-        ("revision", [str(executable), "--revision"], expected_revision + "\n"),
-        ("javascript", [str(executable), "-e", "console.log(6 * 7)"], "42\n"),
-        ("typescript", [str(executable), "-e", "const x: number = 21; console.log(x * 2)"], "42\n"),
-    ]
-    failures: list[str] = []
-    for name, arguments, expected_stdout in expectations:
-        result = _run(arguments, verification_root)
-        result["name"] = name
-        checks.append(result)
-        if result["exit"] != 0 or result["stdout"] != expected_stdout:
-            failures.append(
-                f"{name}: exit {result['exit']}, stdout {result['stdout']!r}, stderr {result['stderr']!r}"
-            )
+    try:
+        qualification = qualify.qualify(
+            root,
+            triple,
+            executable,
+            verification_root / "qualification",
+            upstream_version=upstream_version,
+            revision=facts["revision"],
+        )
+    except qualify.QualificationError as error:
+        raise VerifyError(f"packaged Bun verification failed: {error}") from error
     record = {
         "archive": str(archive),
         "sha256": archive_sha256,
         "target": triple,
-        "checks": checks,
+        "qualification": qualification,
     }
     record_path = verification_root / "verify-record.json"
     record_path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    if failures:
-        raise VerifyError("packaged Bun verification failed: " + "; ".join(failures))
     return record

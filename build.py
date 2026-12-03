@@ -19,6 +19,8 @@ from buildsys import (
     cachecheck,
     fetch,
     inventory,
+    product,
+    qualify,
     toolchain,
     update_tip,
     webkit,
@@ -294,6 +296,35 @@ def cmd_cache_case(target: str | None, jobs_value: str | None) -> int:
     return 0
 
 
+def cmd_product_case(target: str | None) -> int:
+    try:
+        resolved = resolve_target(target)
+    except shared_targets.UnsupportedTargetError as error:
+        return fail(str(error), 2)
+    try:
+        facts = product.upstream_facts(REPO_ROOT)
+        prepared = bunbuild.prepare_build(REPO_ROOT, resolved)
+        build_dir = prepared["build_dir"]
+        assert isinstance(build_dir, Path)
+        executable = build_dir / "bun"
+        if not executable.is_file():
+            return fail(f"no built Bun executable at {executable}; run make build first")
+        record = qualify.qualify(
+            REPO_ROOT,
+            resolved,
+            executable,
+            REPO_ROOT / ".work" / "qualify" / resolved,
+            upstream_version=facts["version"].split("-dev.", 1)[0],
+            revision=facts["revision"],
+        )
+    except (qualify.QualificationError, product.ProductError, bunbuild.BunBuildError, toolchain.ToolchainError, webkit.WebKitError, inventory.InventoryError, fetch.FetchInputsError, InputContractError, OSError) as error:
+        return fail(str(error))
+    checks = record["checks"]
+    assert isinstance(checks, list)
+    print(f"product ok: {resolved} passed {len(checks)} functional checks and binary inspection")
+    return 0
+
+
 def cmd_controller_test(args: argparse.Namespace) -> int:
     loader = unittest.TestLoader()
     case = args.case or "all"
@@ -301,10 +332,12 @@ def cmd_controller_test(args: argparse.Namespace) -> int:
         return cmd_offline_graph_case(os.environ.get("TARGET"))
     if case == "cache":
         return cmd_cache_case(os.environ.get("TARGET"), os.environ.get("JOBS"))
+    if case == "product":
+        return cmd_product_case(os.environ.get("TARGET"))
     if case == "all":
         suite = loader.discover(str(REPO_ROOT / "tests"), pattern="test_*.py")
     else:
-        module_name = f"tests.test_{case}"
+        module_name = f"tests.test_{case.replace('-', '_')}"
         try:
             suite = loader.loadTestsFromName(module_name)
         except (ImportError, AttributeError) as error:

@@ -1,0 +1,6 @@
+{
+  "name": "qualification-app",
+  "private": true,
+  "dependencies": { "local-dep": "file:../pkg" },
+  "scripts": { "hello": "echo script ok" }
+}
