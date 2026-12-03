@@ -79,7 +79,7 @@ class LockDocumentTest(unittest.TestCase):
 
     def test_owned_tool_lock_covers_gluon_and_llvm_on_every_target(self):
         lock = tools.load_lock(REPO_ROOT / ".github" / "tools.lock.json")
-        self.assertEqual(set(lock.entries), {"gluon", "llvm"})
+        self.assertEqual(set(lock.entries), {"gluon", "llvm", "cmake", "git"})
         for entry in lock.entries.values():
             self.assertEqual(sorted(entry.assets), sorted(SUPPORTED_TRIPLES))
             for pin in entry.assets.values():

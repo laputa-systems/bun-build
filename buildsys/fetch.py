@@ -59,7 +59,7 @@ def install_owned_tools(root: Path, triple: str) -> list[dict[str, object]]:
     lock_path = root / ".github" / "tools.lock.json"
     lock = tools.load_lock(lock_path)
     records: list[dict[str, object]] = []
-    for tool in ("gluon", "llvm"):
+    for tool in sorted(lock.entries):
         entry = lock.entry(tool)
         pin = entry.asset_for(triple)
         try:

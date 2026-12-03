@@ -22,6 +22,8 @@ from buildsys.targets import SUPPORTED_TRIPLES
 BUN_REPOSITORY = "oven-sh/bun"
 LLVM_TAG = "release-79a87118ebaa6b68726504cd2e65522c18da149d"
 GLUON_TAG = "release-c1e2f8a9a2ddee776e41b3e2e308a8b1b61f54c0"
+CMAKE_TAG = "release-973009dec3f690c9d41122d27c6e8f93ef7f7e70"
+GIT_TAG = "release-de7a318531a35ad7bca91afcb54b7963780eb931"
 KACHE_REPOSITORY = "joshuarli/kache"
 KACHE_TAG = "release-7c460a8754a34374e650cb9f2a416bd8142ff161"
 NINJA_TAG = "v1.13.2"
@@ -437,7 +439,7 @@ def resolve_ninja() -> tuple[list[dict[str, object]], dict[str, object]]:
 
 def tool_document() -> dict[str, object]:
     entries: dict[str, object] = {}
-    for tool, tag in (("gluon", GLUON_TAG), ("llvm", LLVM_TAG)):
+    for tool, tag in (("gluon", GLUON_TAG), ("llvm", LLVM_TAG), ("cmake", CMAKE_TAG), ("git", GIT_TAG)):
         entries[tool] = tools.lock_entry(tool, tag).as_dict()
     return {"schema": 1, "tools": entries}
 
@@ -453,6 +455,12 @@ def resolve_dependency_sources(root: Path, facts: SourceFacts) -> list[dict[str,
             repository=repository, commit=commit,
             purpose="Verified upstream dependency source archive for the pinned Bun build",
         ))
+    musl_url = "https://musl.libc.org/releases/musl-1.2.6.tar.gz"
+    musl_sha256, musl_size = verified_archive_metadata(root, "musl", musl_url)
+    entries.append(input_entry(
+        "musl", "1.2.6", musl_url, musl_sha256, musl_size, "toolchain", None,
+        license="MIT", purpose="musl 1.2.6 source for the controlled target C library headers",
+    ))
     node_url = f"https://nodejs.org/dist/v{facts.nodejs_version}/node-v{facts.nodejs_version}-headers.tar.gz"
     sha256, size = verified_archive_metadata(root, "nodejs-headers", node_url)
     entries.append(input_entry(

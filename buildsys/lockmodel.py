@@ -53,7 +53,7 @@ def expected_asset_name(name: str, triple: str) -> str | None:
 def validate_input_contract(item: locks.Input) -> None:
     if item.target is not None and item.target not in targets.TARGETS:
         raise InputContractError(f"{item.name}: unsupported target {item.target!r}")
-    if item.role in TARGETED_ROLES and item.target is None and item.name != "rust-src":
+    if item.role in TARGETED_ROLES and item.target is None and item.name not in {"rust-src", "musl"}:
         raise InputContractError(f"{item.name}: {item.role} input needs a target")
     if item.target is None:
         return

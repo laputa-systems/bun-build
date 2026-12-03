@@ -2,10 +2,13 @@ PYTHON ?= sh bootstrap/buildlib-run --
 TARGET ?= aarch64-apple-darwin
 CASE ?= all
 
-.PHONY: fetch update-tip test lint clean
+.PHONY: fetch doctor update-tip test lint clean
 
 fetch:
 	$(PYTHON) build.py fetch --target $(TARGET)
+
+doctor: fetch
+	$(PYTHON) build.py doctor --target $(TARGET)
 
 update-tip:
 	$(PYTHON) build.py update-tip

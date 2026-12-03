@@ -215,6 +215,16 @@
       "version": "0.3.2"
     },
     {
+      "license": "MIT",
+      "name": "musl",
+      "purpose": "musl 1.2.6 source for the controlled target C library headers",
+      "role": "toolchain",
+      "sha256": "d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a",
+      "size": 1082499,
+      "url": "https://musl.libc.org/releases/musl-1.2.6.tar.gz",
+      "version": "1.2.6"
+    },
+    {
       "license": "Apache-2.0",
       "name": "ninja-oracle-aarch64-apple-darwin",
       "purpose": "Differential reference only; production builds use Gluon",

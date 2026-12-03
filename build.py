@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from buildlib import locks, tools
 from buildlib import targets as shared_targets
 
-from buildsys import fetch, update_tip
+from buildsys import fetch, toolchain, update_tip
 from buildsys.lockmodel import InputContractError
 
 REPO_ROOT = Path(__file__).resolve().parent
@@ -40,6 +40,19 @@ COMMAND_SPECS = (
         "fetch",
         "verify pinned inputs and owned tools, then publish the target's ready state",
         "fetch --target aarch64-apple-darwin",
+        (
+            OptionSpec(
+                "--target",
+                "TRIPLE",
+                "target triple; defaults to the native target",
+                "native target",
+            ),
+        ),
+    ),
+    CommandSpec(
+        "doctor",
+        "prepare the verified toolchain and run native compile/link/runtime probes",
+        "doctor --target x86_64-unknown-linux-musl",
         (
             OptionSpec(
                 "--target",
@@ -99,6 +112,15 @@ def cmd_fetch(args: argparse.Namespace) -> int:
     assert isinstance(input_records, list)
     assert isinstance(tool_records, list)
     print(f"ready: {len(input_records)} inputs, {len(tool_records)} owned tools for {args.target}")
+    return 0
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    try:
+        report = toolchain.doctor(REPO_ROOT, args.target)
+    except (toolchain.ToolchainError, fetch.FetchInputsError, InputContractError, OSError) as error:
+        return fail(str(error))
+    print(f"doctor ok: {args.target} ({len(report['input_sha256'])} verified inputs)")
     return 0
 
 
@@ -166,6 +188,12 @@ def main(argv: list[str] | None = None) -> int:
         except shared_targets.UnsupportedTargetError as error:
             return fail(str(error), 2)
         return cmd_fetch(args)
+    if args.command == "doctor":
+        try:
+            args.target = resolve_target(args.target)
+        except shared_targets.UnsupportedTargetError as error:
+            return fail(str(error), 2)
+        return cmd_doctor(args)
     if args.command == "update-tip":
         return cmd_update_tip(args)
     if args.command == "controller-test":
