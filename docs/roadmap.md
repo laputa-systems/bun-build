@@ -40,6 +40,7 @@ Sizes describe implementation scope. Each row has a short acceptance loop. Save 
 | B7 | M | B6 | Tip updater and independent tip-check and release workflows | `make test CASE=workflow-contract`. Prove unchanged candidate deduplication, changed-input requalification, failed candidate preservation, rejection of non-default release refs, and exact artifact transfer. |
 | B8 | L | B5 and a stable native measurement host | Benchmark harness and schema, benchmark docs, attributable producer improvements | `make test CASE=benchmark-harness`. A tiny two-edge fixture detects stale intermediates, a fake warm hit and a missing child measurement. Close with the full paired workloads below. |
 | B9 | M | B7, B8 | Release documentation, dead-code cleanup and final review | `make lint` and `make test`, plus final matrix verification of the exact release bytes. Run the fleet build-repository checks, resolve P1 and P2 review findings, and update Status. |
+| B10 | M | First published release | Node bootstrap from node-build, Node ports of the Bun-only codegen scripts carried as a controlled patch, removal of the bootstrap Bun input | `make test CASE=bunless`. Build every target with no Bun executable on `PATH` or in the locks; codegen outputs and release archives match the Bun-bootstrapped build of the same candidate byte for byte. |
 
 B1's toolchain work and B2's Gluon producer work have disjoint ownership. Their integration changes serialize with B3. B4's isolated producer work can proceed from a recorded Bun invocation. B7 owns orchestration while B8 owns measurement. Coordinate shared Makefile, build controller, and lock edits through the integrating lane. Native target jobs have separate output trees and share one input lock.
 
@@ -108,6 +109,16 @@ Use one stable native host with a fixed locked Bun revision, release profile, to
 | Cross-checkout reuse | Same locked inputs in another checkout with empty outputs and the intended existing cache. Check restores and verify the result. |
 
 Measure wall time end to end and split preparation, compile, link and package phases where instrumentation permits. Measure peak memory for all workload processes, including compiler children and cache services. Measure build and cache disk footprints, allocated and logical bytes where supported, and transient peak. Record graph edges, compiler jobs, hits, misses, bypasses and completed outputs. Report variation, machine and load. Keep diagnostics out of timed runs and reuse Gluon's paired consumer benchmark methodology and kache's reporting. Under contention, use the fleet's paired CPU-time or work-count method, and withhold claims the evidence cannot establish. Pursue measured bottlenecks only after parity. Compare the producer before and after against the same workload and reject changes that weaken qualification.
+
+### Bunless bootstrap (after the first release)
+
+B10 removes the pinned upstream Bun binary from the build. At `eb788fcf`, Bun's build already runs under Node 25+ (`cfg.jsRuntime`), installs codegen dependencies with `--package-manager=npm`, and runs esbuild separately. Bun is still required in three places:
+
+- the eight `codegen_bun` edges in `scripts/build/aot.ts` and `scripts/build/codegen.ts` (`bundle-modules.ts`, `build-fallbacks.ts` and the AoT feature, manifest and type generators), which call `Bun.build`, `Bun.file`, `Bun.Glob`, `Bun.spawnSync` and similar APIs;
+- `rust/run.ts`, which `rust/emit.ts` launches with `cfg.bun` only for startup time;
+- the configure entry and our controller, which invoke the bootstrap Bun directly.
+
+Pin Node from the node-build release, and port each Bun-only script to Node standard-library APIs or esbuild in the controlled patch. Check every ported generator's output against Bun's before dropping the bootstrap Bun input. The historical inventory is [BUNLESS-BUILD.md](https://github.com/joshuarli/bun-musl-static/blob/main/BUNLESS-BUILD.md).
 
 ### Needs environment
 
