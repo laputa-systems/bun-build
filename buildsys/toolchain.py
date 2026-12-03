@@ -32,7 +32,10 @@ def _sha256_file(path: Path) -> str:
 
 
 def _run(argv: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(argv, cwd=cwd, env=env, text=True, capture_output=True, check=False)
+    try:
+        result = subprocess.run(argv, cwd=cwd, env=env, text=True, capture_output=True, check=False)
+    except OSError as error:
+        raise ToolchainError(f"cannot execute {argv[0]}: {error}") from error
     if result.returncode != 0:
         command = " ".join(argv)
         raise ToolchainError(f"command failed ({result.returncode}): {command}\n{result.stdout}{result.stderr}")
