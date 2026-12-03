@@ -1,0 +1,12 @@
+name: Prepare the musl host
+description: Install the musl loader the buildlib Python shim runs on.
+
+runs:
+  using: composite
+  steps:
+    - name: Install musl
+      if: runner.os == 'Linux'
+      shell: bash -euo pipefail {0}
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends musl
