@@ -234,7 +234,19 @@ def prepare_kache(root: Path, triple: str, inputs: dict[str, Path]) -> dict[str,
         executable = destination / product
         executable.chmod(executable.stat().st_mode | stat.S_IXUSR)
         result[product] = executable
-    return result
+    combined_identity = "\n".join(f"{product}:{result[product]}" for product in sorted(result))
+    combined_digest = hashlib.sha256(combined_identity.encode()).hexdigest()[:16]
+    suite = root / ".work" / "toolchain" / "kache-suite" / triple / combined_digest
+
+    def populate_suite() -> None:
+        suite.mkdir(parents=True)
+        for product, executable in result.items():
+            target = suite / product
+            shutil.copy2(executable, target)
+            target.chmod(target.stat().st_mode | stat.S_IXUSR)
+
+    _prepare_tree(suite, combined_identity, populate_suite)
+    return {product: suite / product for product in result}
 
 
 def prepare_bun_source(root: Path, inputs: dict[str, Path]) -> Path:
@@ -428,6 +440,8 @@ def doctor(root: Path, triple: str) -> dict[str, Any]:
     inputs = _input_paths(root, triple)
     llvm_bin = owned_tool_bin(root, "llvm", triple)
     gluon_bin = owned_tool_bin(root, "gluon", triple)
+    cmake_bin = owned_tool_bin(root, "cmake", triple)
+    git_bin = owned_tool_bin(root, "git", triple)
     rust = prepare_rust(root, triple, inputs)
     bun = prepare_bootstrap_bun(root, triple, inputs)
     ninja = prepare_ninja(root, triple, inputs)
@@ -441,7 +455,9 @@ def doctor(root: Path, triple: str) -> dict[str, Any]:
         "rustc": _output([str(rust / "bin" / "rustc"), "--version"]),
         "cargo": _output([str(rust / "bin" / "cargo"), "--version"]),
         "bootstrap_bun": _output([str(bun), "--version"]),
-        "gluon": _output([str(gluon_bin / "gluon"), "--version"]),
+        "cmake": _output([str(cmake_bin / "cmake"), "--version"]).splitlines()[0],
+        "git": _output([str(git_bin / "git"), "--version"]),
+        "gluon": _output([str(gluon_bin / "ninja"), "--version"]),
         "kache": _output([str(kache["kache"]), "--version"]),
     }
     try:
@@ -461,6 +477,8 @@ def doctor(root: Path, triple: str) -> dict[str, Any]:
         "paths": {
             "llvm": str(llvm_bin),
             "gluon": str(gluon_bin),
+            "cmake": str(cmake_bin),
+            "git": str(git_bin),
             "rust": str(rust),
             "bootstrap_bun": str(bun),
             "ninja_oracle": str(ninja),
