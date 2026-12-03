@@ -15,6 +15,7 @@ from buildlib import targets as shared_targets
 
 from buildsys import bunbuild, fetch, inventory, toolchain, update_tip, webkit
 from buildsys import package as bunpackage
+from buildsys import verify as bunverify
 from buildsys.lockmodel import InputContractError
 
 REPO_ROOT = Path(__file__).resolve().parent
@@ -95,6 +96,19 @@ COMMAND_SPECS = (
         "package",
         "package a built Bun executable as a deterministic release archive and manifest",
         "package --target x86_64-unknown-linux-musl",
+        (
+            OptionSpec(
+                "--target",
+                "TRIPLE",
+                "target triple; defaults to the native target",
+                "native target",
+            ),
+        ),
+    ),
+    CommandSpec(
+        "verify",
+        "extract and verify a packaged Bun archive",
+        "verify --target x86_64-unknown-linux-musl",
         (
             OptionSpec(
                 "--target",
@@ -210,6 +224,15 @@ def cmd_package(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_verify(args: argparse.Namespace) -> int:
+    try:
+        record = bunverify.verify(REPO_ROOT, args.target)
+    except (bunverify.VerifyError, OSError) as error:
+        return fail(str(error))
+    print(f"verified: {record['archive']}")
+    return 0
+
+
 def cmd_update_tip(_args: argparse.Namespace) -> int:
     try:
         changed = update_tip.update(REPO_ROOT)
@@ -297,7 +320,7 @@ def main(argv: list[str] | None = None) -> int:
         except shared_targets.UnsupportedTargetError as error:
             return fail(str(error), 2)
         return cmd_doctor(args)
-    if args.command in {"configure", "build", "package"}:
+    if args.command in {"configure", "build", "package", "verify"}:
         try:
             args.target = resolve_target(args.target)
         except shared_targets.UnsupportedTargetError as error:
@@ -306,6 +329,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_configure(args)
         if args.command == "package":
             return cmd_package(args)
+        if args.command == "verify":
+            return cmd_verify(args)
         return cmd_build(args)
     if args.command == "update-tip":
         return cmd_update_tip(args)
