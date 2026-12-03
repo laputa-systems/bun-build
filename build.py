@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from buildlib import locks, tools
 from buildlib import targets as shared_targets
 
-from buildsys import fetch, inventory, toolchain, update_tip, webkit
+from buildsys import bunbuild, fetch, inventory, toolchain, update_tip, webkit
 from buildsys.lockmodel import InputContractError
 
 REPO_ROOT = Path(__file__).resolve().parent
@@ -60,6 +60,33 @@ COMMAND_SPECS = (
                 "target triple; defaults to the native target",
                 "native target",
             ),
+        ),
+    ),
+    CommandSpec(
+        "configure",
+        "configure the pinned Bun release-local graph from verified inputs",
+        "configure --target x86_64-unknown-linux-musl",
+        (
+            OptionSpec(
+                "--target",
+                "TRIPLE",
+                "target triple; defaults to the native target",
+                "native target",
+            ),
+        ),
+    ),
+    CommandSpec(
+        "build",
+        "configure and compile the pinned Bun release-local graph",
+        "build --target x86_64-unknown-linux-musl --jobs 2",
+        (
+            OptionSpec(
+                "--target",
+                "TRIPLE",
+                "target triple; defaults to the native target",
+                "native target",
+            ),
+            OptionSpec("--jobs", "N", "parallel executor jobs", "2"),
         ),
     ),
     CommandSpec(
@@ -126,6 +153,34 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     except (toolchain.ToolchainError, fetch.FetchInputsError, InputContractError, OSError) as error:
         return fail(str(error))
     print(f"doctor ok: {args.target} ({len(report['input_sha256'])} verified inputs)")
+    return 0
+
+
+def cmd_configure(args: argparse.Namespace) -> int:
+    try:
+        result = bunbuild.configure(REPO_ROOT, args.target)
+    except (bunbuild.BunBuildError, toolchain.ToolchainError, webkit.WebKitError, inventory.InventoryError, fetch.FetchInputsError, InputContractError, OSError) as error:
+        return fail(str(error))
+    manifest = result["manifest"]
+    assert isinstance(manifest, dict)
+    print(f"configured: {manifest['build_dir']}")
+    return 0
+
+
+def cmd_build(args: argparse.Namespace) -> int:
+    try:
+        jobs = int(args.jobs or "2")
+        if jobs < 1:
+            raise ValueError
+    except ValueError:
+        return fail("--jobs must be a positive integer", 2)
+    try:
+        result = bunbuild.build(REPO_ROOT, args.target, jobs)
+    except (bunbuild.BunBuildError, toolchain.ToolchainError, webkit.WebKitError, inventory.InventoryError, fetch.FetchInputsError, InputContractError, OSError) as error:
+        return fail(str(error))
+    executables = result["executables"]
+    assert isinstance(executables, list)
+    print(f"built: {executables[0]}")
     return 0
 
 
@@ -199,6 +254,12 @@ def main(argv: list[str] | None = None) -> int:
         except shared_targets.UnsupportedTargetError as error:
             return fail(str(error), 2)
         return cmd_doctor(args)
+    if args.command in {"configure", "build"}:
+        try:
+            args.target = resolve_target(args.target)
+        except shared_targets.UnsupportedTargetError as error:
+            return fail(str(error), 2)
+        return cmd_configure(args) if args.command == "configure" else cmd_build(args)
     if args.command == "update-tip":
         return cmd_update_tip(args)
     if args.command == "controller-test":

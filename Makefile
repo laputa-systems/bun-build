@@ -2,7 +2,7 @@ PYTHON ?= sh bootstrap/buildlib-run --
 TARGET ?= aarch64-apple-darwin
 CASE ?= all
 
-.PHONY: fetch doctor update-tip test lint clean
+.PHONY: fetch doctor configure build update-tip test lint clean
 
 fetch:
 	$(PYTHON) build.py fetch --target $(TARGET)
@@ -10,11 +10,17 @@ fetch:
 doctor: fetch
 	$(PYTHON) build.py doctor --target $(TARGET)
 
+configure: fetch
+	$(PYTHON) build.py configure --target $(TARGET)
+
+build: fetch
+	$(PYTHON) build.py build --target $(TARGET) --jobs $(or $(JOBS),2)
+
 update-tip:
 	$(PYTHON) build.py update-tip
 
 test:
-	$(PYTHON) build.py controller-test --case $(CASE)
+	TARGET=$(TARGET) $(PYTHON) build.py controller-test --case $(CASE)
 
 lint:
 	uv run --frozen ruff check build.py buildsys tests
