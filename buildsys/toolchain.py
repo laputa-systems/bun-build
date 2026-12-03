@@ -316,6 +316,12 @@ def prepare_musl_sysroot(root: Path, triple: str, inputs: dict[str, Path], llvm_
         for child in bundled.iterdir():
             if child.is_file():
                 shutil.copy2(child, libdir / child.name)
+        loaderdir = destination / "lib"
+        loaderdir.mkdir(parents=True, exist_ok=True)
+        machine = musl_machine(triple)
+        loader = loaderdir / f"ld-musl-{machine}.so.1"
+        if not loader.exists():
+            os.symlink("../usr/lib/libc.so", loader)
         shutil.rmtree(build, ignore_errors=True)
         if not (destination / "usr" / "include" / "stdio.h").is_file():
             raise ToolchainError("musl sysroot lacks stdio.h")
