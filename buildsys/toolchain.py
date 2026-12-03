@@ -599,7 +599,7 @@ def prepare_musl_sysroot(root: Path, triple: str, inputs: dict[str, Path], llvm_
             raise ToolchainError("musl sysroot lacks linux/fs.h")
 
     prepared = _prepare_tree(destination, identity, populate)
-    install_cxx_runtime(llvm_root, prepared, musl_machine(triple))
+    install_cxx_runtime(llvm_root, prepared)
     return prepared
 
 
@@ -613,20 +613,13 @@ def _write_if_changed(path: Path, data: bytes) -> None:
     temporary.replace(path)
 
 
-def install_cxx_runtime(llvm_root: Path, sysroot: Path, machine: str) -> None:
+def install_cxx_runtime(llvm_root: Path, sysroot: Path) -> None:
     lib = sysroot / "usr" / "lib"
-    builtins = list((llvm_root / "lib" / "clang").glob(f"*/lib/linux/libclang_rt.builtins-{machine}.a"))
-    if len(builtins) != 1:
-        raise ToolchainError(f"owned LLVM does not have exactly one compiler-rt builtins archive for {machine}")
     for name in ("libc++.a", "libunwind.a"):
         source = llvm_root / "lib" / name
         if not source.is_file():
             raise ToolchainError(f"owned LLVM lacks {name}")
         _write_if_changed(lib / name, source.read_bytes())
-    _write_if_changed(lib / builtins[0].name, builtins[0].read_bytes())
-    # Bun's musl link names libstdc++ and libgcc; the owned toolchain supplies them as static libc++ and compiler-rt.
-    _write_if_changed(lib / "libstdc++.a", b"INPUT(libc++.a)\n")
-    _write_if_changed(lib / "libgcc.a", f"INPUT({builtins[0].name})\n".encode())
 
 
 def native_machine() -> str:
@@ -761,12 +754,11 @@ def run_native_probes(root: Path, triple: str, llvm_bin: Path, rust: Path, sysro
     if sysroot is not None:
         bun_spelling = work / "probe-cxx-bun-link"
         machine = triple.split("-", 1)[0]
-        _compile_probe(cxx, cpp_source, bun_spelling, [f"--target={machine}-alpine-linux-musl", f"--sysroot={sysroot}", "-O2", "-lstdc++", "-lgcc"], compile_env)
+        _compile_probe(cxx, cpp_source, bun_spelling, [f"--target={machine}-alpine-linux-musl", f"--sysroot={sysroot}", "-O2", "-static"], compile_env)
         if _output([str(bun_spelling)]) != "cpp-ok":
-            raise ToolchainError("C++ probe linked with Bun's musl runtime flags did not run")
-        needed = elf.dependencies(bun_spelling)
-        if any(not name.startswith(("libc.", "ld-musl-")) for name in needed):
-            raise ToolchainError(f"C++ probe linked with Bun's musl runtime flags needs {needed}")
+            raise ToolchainError("static C++ probe linked with Bun's musl flags did not run")
+        if elf.interpreter(bun_spelling) is not None or elf.dependencies(bun_spelling):
+            raise ToolchainError("static C++ probe linked with Bun's musl flags is not fully static")
 
     shared_source = work / "shared.c"
     shared_source.write_text('const char *shared_probe(void) { return "dlopen-ok"; }\n')

@@ -30,10 +30,21 @@ class Check:
     stdout: str | None
     cwd: str = "."
     succeeds: bool = True
+    stderr: str | None = None
 
 
-def functional_checks(upstream_version: str, revision: str) -> tuple[Check, ...]:
+STATIC_DLOPEN_ERROR = "Dynamic loading not supported"
+
+
+def functional_checks(upstream_version: str, revision: str, triple: str) -> tuple[Check, ...]:
     bun = "{bun}"
+    if triple.endswith("linux-musl"):
+        native = (
+            Check("napi", (bun, "napi.ts"), None, succeeds=False, stderr=STATIC_DLOPEN_ERROR),
+            Check("ffi", (bun, "ffi.ts"), None, succeeds=False, stderr=STATIC_DLOPEN_ERROR),
+        )
+    else:
+        native = (Check("napi", (bun, "napi.ts"), "napi ok"), Check("ffi", (bun, "ffi.ts"), "ffi 42"))
     return (
         Check("version", (bun, "--version"), upstream_version),
         Check("revision", (bun, "--revision"), f"{upstream_version}+{revision[:9]}"),
@@ -58,8 +69,7 @@ def functional_checks(upstream_version: str, revision: str) -> tuple[Check, ...]
         Check("filesystem", (bun, "fs.ts"), "fs ok"),
         Check("sqlite", (bun, "sqlite.ts"), "sqlite ok"),
         Check("intl", (bun, "intl.ts"), "intl ok"),
-        Check("napi", (bun, "napi.ts"), "napi ok"),
-        Check("ffi", (bun, "ffi.ts"), "ffi 42"),
+        *native,
     )
 
 
@@ -78,6 +88,8 @@ def check_failure(check: Check, result: subprocess.CompletedProcess[str]) -> str
         return f"{check.name}: expected to {expectation}, exit {result.returncode}, stderr {result.stderr[-2000:]!r}"
     if check.stdout is not None and check.stdout not in result.stdout.splitlines():
         return f"{check.name}: stdout {result.stdout[-2000:]!r} lacks {check.stdout!r}"
+    if check.stderr is not None and check.stderr not in result.stderr:
+        return f"{check.name}: stderr {result.stderr[-2000:]!r} lacks {check.stderr!r}"
     return None
 
 
@@ -159,7 +171,6 @@ def run_functional(executable: Path, checks: tuple[Check, ...], fixtures: Path, 
 
 
 DARWIN_SYSTEM_PREFIXES = ("/usr/lib/", "/System/Library/")
-MUSL_RUNTIME_PREFIXES = ("libc.", "ld-musl-")
 
 
 def binary_facts(root: Path, triple: str, executable: Path) -> dict[str, object]:
@@ -183,25 +194,25 @@ def binary_failures(triple: str, facts: Mapping[str, object]) -> list[str]:
     expected_arch = "arm64" if triple.endswith("apple-darwin") else arch
     if facts.get("arch") != expected_arch:
         failures.append(f"architecture is {facts.get('arch')!r}, expected {expected_arch!r}")
-    if facts.get("pie") is not True:
-        failures.append("executable is not position independent")
-    dependencies = facts.get("dependencies")
-    assert isinstance(dependencies, list)
     if facts.get("rpaths"):
         failures.append(f"executable carries search paths: {facts.get('rpaths')}")
+    dependencies = facts.get("dependencies")
+    assert isinstance(dependencies, list)
     if triple.endswith("linux-musl"):
-        expected = f"/lib/ld-musl-{arch}.so.1"
-        if facts.get("interpreter") != expected:
-            failures.append(f"ELF interpreter is {facts.get('interpreter')!r}, expected {expected!r}")
+        if facts.get("interpreter") is not None:
+            failures.append(f"executable requests ELF interpreter {facts.get('interpreter')!r}; expected a fully static executable")
+        if dependencies:
+            failures.append(f"executable needs shared libraries {dependencies}; expected a fully static executable")
         if facts.get("stack_nx") is not True:
             failures.append("stack is executable")
-        unexpected = [name for name in dependencies if not name.startswith(MUSL_RUNTIME_PREFIXES)]
     else:
+        if facts.get("pie") is not True:
+            failures.append("executable is not position independent")
         if facts.get("platform") != "macos" or facts.get("minos") != toolchain.MACOS_DEPLOYMENT_TARGET:
             failures.append(f"Mach-O targets {facts.get('platform')} {facts.get('minos')}, expected macos {toolchain.MACOS_DEPLOYMENT_TARGET}")
         unexpected = [name for name in dependencies if not name.startswith(DARWIN_SYSTEM_PREFIXES)]
-    if unexpected:
-        failures.append(f"unexpected runtime dependencies: {unexpected}")
+        if unexpected:
+            failures.append(f"unexpected runtime dependencies: {unexpected}")
     leaked = facts.get("leaked_paths")
     if leaked:
         failures.append(f"build paths leak into the executable: {leaked}")
@@ -219,7 +230,7 @@ def qualify(root: Path, triple: str, executable: Path, work: Path, *, upstream_v
         "NO_COLOR": "1",
     }
     env.update(build_native_fixtures(root, triple, fixtures))
-    records, failures = run_functional(executable, functional_checks(upstream_version, revision), fixtures, env)
+    records, failures = run_functional(executable, functional_checks(upstream_version, revision, triple), fixtures, env)
     facts = binary_facts(root, triple, executable)
     failures.extend(binary_failures(triple, facts))
     record = {

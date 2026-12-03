@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -10,7 +11,7 @@ from buildlib import targets as shared_targets
 
 from buildsys import bunbuild, qualify, toolchain
 
-ELF_GOOD = {"pie": True, "stack_nx": True, "rpaths": [], "leaked_paths": [], "dependencies": ["libc.so"]}
+ELF_GOOD = {"pie": False, "stack_nx": True, "rpaths": [], "leaked_paths": [], "dependencies": [], "interpreter": None}
 DARWIN_GOOD = {
     "arch": "arm64",
     "pie": True,
@@ -25,8 +26,7 @@ DARWIN_GOOD = {
 def good_facts(triple: str) -> dict[str, object]:
     if triple.endswith("apple-darwin"):
         return dict(DARWIN_GOOD)
-    arch = triple.split("-", 1)[0]
-    return {**ELF_GOOD, "arch": arch, "interpreter": f"/lib/ld-musl-{arch}.so.1"}
+    return {**ELF_GOOD, "arch": triple.split("-", 1)[0]}
 
 
 class TargetContractTest(unittest.TestCase):
@@ -48,17 +48,44 @@ class TargetContractTest(unittest.TestCase):
                 facts["arch"] = "x86_64" if facts["arch"] != "x86_64" else "aarch64"
                 self.assertIn("architecture", " ".join(qualify.binary_failures(triple, facts)))
 
-    def test_search_paths_and_position_dependence_fail_on_every_target(self):
+    def test_search_paths_fail_on_every_target(self):
         for triple in shared_targets.TRIPLES:
             with self.subTest(triple=triple):
-                failures = qualify.binary_failures(triple, {**good_facts(triple), "pie": False, "rpaths": ["@loader_path/../lib"]})
-                self.assertEqual(len(failures), 2)
+                failures = qualify.binary_failures(triple, {**good_facts(triple), "rpaths": ["/opt/lib"]})
+                self.assertEqual(len(failures), 1)
 
-    def test_linux_requires_the_musl_loader_and_a_non_executable_stack(self):
+    def test_linux_must_be_fully_static_with_a_non_executable_stack(self):
         for triple in ("x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"):
             with self.subTest(triple=triple):
-                facts = {**good_facts(triple), "interpreter": "/lib/ld-linux-aarch64.so.1", "stack_nx": False}
-                self.assertEqual(len(qualify.binary_failures(triple, facts)), 2)
+                arch = triple.split("-", 1)[0]
+                dynamic = {**good_facts(triple), "interpreter": f"/lib/ld-musl-{arch}.so.1", "dependencies": ["libc.so"], "stack_nx": False}
+                self.assertEqual(len(qualify.binary_failures(triple, dynamic)), 3)
+
+    def test_linux_static_executables_need_not_be_position_independent(self):
+        self.assertEqual(qualify.binary_failures("x86_64-unknown-linux-musl", {**good_facts("x86_64-unknown-linux-musl"), "pie": False}), [])
+
+    def test_darwin_requires_position_independence(self):
+        failures = qualify.binary_failures("aarch64-apple-darwin", {**good_facts("aarch64-apple-darwin"), "pie": False})
+        self.assertIn("position independent", " ".join(failures))
+
+    def test_linux_requires_native_loading_to_fail_cleanly_and_darwin_to_work(self):
+        for triple in shared_targets.TRIPLES:
+            with self.subTest(triple=triple):
+                checks = {check.name: check for check in qualify.functional_checks("1.4.6", "0" * 40, triple)}
+                for name in ("napi", "ffi"):
+                    if triple.endswith("linux-musl"):
+                        self.assertFalse(checks[name].succeeds)
+                        self.assertEqual(checks[name].stderr, qualify.STATIC_DLOPEN_ERROR)
+                    else:
+                        self.assertTrue(checks[name].succeeds)
+
+    def test_a_crash_instead_of_a_dlopen_error_fails_qualification(self):
+        check = qualify.functional_checks("1.4.6", "0" * 40, "x86_64-unknown-linux-musl")
+        napi = next(c for c in check if c.name == "napi")
+        crashed = subprocess.CompletedProcess([], -11, "", "")
+        self.assertIn("lacks", str(qualify.check_failure(napi, crashed)))
+        refused = subprocess.CompletedProcess([], 1, "", f"error: {qualify.STATIC_DLOPEN_ERROR}\n")
+        self.assertIsNone(qualify.check_failure(napi, refused))
 
     def test_darwin_requires_the_pinned_deployment_target_and_system_libraries(self):
         triple = "aarch64-apple-darwin"

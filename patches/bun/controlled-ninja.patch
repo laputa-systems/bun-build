@@ -57,16 +57,26 @@
 +    flag: ["-g3", "-gz=zlib"],
      when: c => c.unix && c.debug && c.debugInfo === "full",
 -    desc: "Full debug info, zstd-compressed",
--  },
--  {
--    flag: ["-g", "-gz=zstd"],
 +    desc: "Full debug info, zlib-compressed",
-+  },
-+  {
+   },
+   {
+-    flag: ["-g", "-gz=zstd"],
 +    flag: ["-g", "-gz=zlib"],
      when: c => c.unix && c.release && c.debugInfo === "full",
      desc: "Full debug info (types and variables) where no LTO link has to carry it: asan, assertions, --lto=off",
    },
+@@ -1428,9 +1428,9 @@
+     toolchain: true,
+   },
+   {
+-    flag: ["-lstdc++", "-lgcc"],
++    flag: "-static",
+     when: c => c.linux && c.abi === "musl",
+-    desc: "Dynamic C++ runtime on musl (static unavailable)",
++    desc: "Fully static musl executable: musl, libc++, libunwind and compiler-rt",
+     toolchain: true,
+   },
+   {
 --- a/scripts/build/compile.ts
 +++ b/scripts/build/compile.ts
 @@ -36,7 +36,9 @@

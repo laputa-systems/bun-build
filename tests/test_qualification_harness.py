@@ -48,7 +48,7 @@ class FunctionalHarnessTest(unittest.TestCase):
         executable = self.fake_bun(work)
         fixtures = qualify.prepare_workspace(work / "qualify")
         (fixtures / "app" / "bun.lock").write_text("{}\n", encoding="utf-8")
-        checks = tuple(check for check in qualify.functional_checks("1.4.6", REVISION) if check.name in names)
+        checks = tuple(check for check in qualify.functional_checks("1.4.6", REVISION, TRIPLE) if check.name in names)
         _, failures = qualify.run_functional(executable, checks, fixtures, {"PATH": "/usr/bin:/bin", **env})
         return failures
 
@@ -74,10 +74,10 @@ class FunctionalHarnessTest(unittest.TestCase):
 
 
 class BinaryHarnessTest(unittest.TestCase):
-    def test_wrong_interpreter_foreign_runtime_and_leaked_paths_fail(self):
-        good = {"arch": "x86_64", "pie": True, "stack_nx": True, "rpaths": [], "interpreter": "/lib/ld-musl-x86_64.so.1", "dependencies": ["libc.so"], "leaked_paths": []}
+    def test_a_loader_shared_libraries_and_leaked_paths_fail(self):
+        good = {"arch": "x86_64", "stack_nx": True, "rpaths": [], "interpreter": None, "dependencies": [], "leaked_paths": []}
         self.assertEqual(qualify.binary_failures(TRIPLE, good), [])
-        bad = {**good, "interpreter": "/lib64/ld-linux-x86-64.so.2", "dependencies": ["libc.so", "libgcc_s.so.1"], "leaked_paths": ["/home/builder"]}
+        bad = {**good, "interpreter": "/lib/ld-musl-x86_64.so.1", "dependencies": ["libc.so"], "leaked_paths": ["/home/builder"]}
         failures = qualify.binary_failures(TRIPLE, bad)
         self.assertEqual(len(failures), 3)
 
