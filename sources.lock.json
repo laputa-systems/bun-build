@@ -225,6 +225,28 @@
       "version": "0.3.2"
     },
     {
+      "license": "GPL-2.0-only",
+      "name": "linux-headers-aarch64-unknown-linux-musl",
+      "purpose": "Sanitized Linux kernel UAPI headers required by Bun Linux sources",
+      "role": "toolchain",
+      "sha256": "d4db4bdb66a54ef86500bb8ea834e3769ff5502f22d1ab40b360edc1566a0e92",
+      "size": 1981326,
+      "target": "aarch64-unknown-linux-musl",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/aarch64/linux-headers-7.2.1-r0.apk",
+      "version": "7.2.1-r0"
+    },
+    {
+      "license": "GPL-2.0-only",
+      "name": "linux-headers-x86_64-unknown-linux-musl",
+      "purpose": "Sanitized Linux kernel UAPI headers required by Bun Linux sources",
+      "role": "toolchain",
+      "sha256": "45e0d4df3e4002122c953d0af6e208f1e8369fc6c88c67138400b87f871fd54b",
+      "size": 2017036,
+      "target": "x86_64-unknown-linux-musl",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/linux-headers-7.2.1-r0.apk",
+      "version": "7.2.1-r0"
+    },
+    {
       "license": "MIT",
       "name": "musl",
       "purpose": "musl 1.2.6 source for the controlled target C library headers",

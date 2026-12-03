@@ -526,12 +526,29 @@ def musl_machine(triple: str) -> str:
     raise ToolchainError(f"no musl machine for {triple}")
 
 
+
+def install_linux_headers(archive: Path, sysroot: Path) -> None:
+    staging = sysroot.parent / f".linux-headers-{os.getpid()}"
+    shutil.rmtree(staging, ignore_errors=True)
+    try:
+        extract_tar(archive, staging, strip_one=False)
+        include = staging / "usr" / "include"
+        if not (include / "linux" / "fs.h").is_file():
+            raise ToolchainError(f"Linux headers archive lacks usr/include/linux/fs.h: {archive}")
+        shutil.copytree(include, sysroot / "usr" / "include", dirs_exist_ok=True, symlinks=True)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
 def prepare_musl_sysroot(root: Path, triple: str, inputs: dict[str, Path], llvm_bin: Path) -> Path:
     archive = inputs.get("musl")
     if archive is None:
         raise ToolchainError("missing musl source input")
+    linux_headers = inputs.get(f"linux-headers-{triple}")
+    if linux_headers is None:
+        raise ToolchainError(f"missing Linux kernel headers input linux-headers-{triple}")
     llvm_root = llvm_bin.parent
-    identity = "\n".join((triple, _sha256_file(archive), str(llvm_root), "shared-musl-v2"))
+    identity = "\n".join((triple, _sha256_file(archive), _sha256_file(linux_headers), str(llvm_root), "shared-musl-v3"))
     digest = hashlib.sha256(identity.encode()).hexdigest()[:16]
     destination = root / ".work" / "sysroot" / triple / digest
     source = root / ".work" / "sysroot" / triple / f"musl-source-{digest}"
@@ -571,12 +588,15 @@ def prepare_musl_sysroot(root: Path, triple: str, inputs: dict[str, Path], llvm_
                 loader.unlink()
             shutil.copy2(libc, loader)
         shutil.rmtree(build, ignore_errors=True)
+        install_linux_headers(linux_headers, destination)
         if not (destination / "usr" / "include" / "stdio.h").is_file():
             raise ToolchainError("musl sysroot lacks stdio.h")
         if not (destination / "usr" / "lib" / "libc.a").is_file():
             raise ToolchainError("musl sysroot lacks libc.a")
         if not loader.is_file():
             raise ToolchainError(f"musl sysroot lacks {loader.name}")
+        if not (destination / "usr" / "include" / "linux" / "fs.h").is_file():
+            raise ToolchainError("musl sysroot lacks linux/fs.h")
 
     return _prepare_tree(destination, identity, populate)
 
@@ -731,12 +751,22 @@ def run_native_probes(root: Path, triple: str, llvm_bin: Path, rust: Path, sysro
     if rust_run != "rust-ok":
         raise ToolchainError(f"Rust probe printed {rust_run!r}")
 
+
+    linux_headers: dict[str, object] = {}
+    if sysroot is not None:
+        linux_source = work / "linux-probe.c"
+        linux_source.write_text("#include <linux/fs.h>\nint probe_linux_headers(void) { return BLKGETSIZE64 == 0; }\n")
+        linux_object = work / "linux-probe.o"
+        _run([cc, *target_flags, "-O2", "-c", str(linux_source), "-o", str(linux_object)], env=compile_env)
+        linux_headers = {"object": str(linux_object)}
+
     return {
         "c": {"output": c_run, "interpreter": _elf_interpreter(readobj, c_binary)},
         "cxx": {"output": cpp_run, "interpreter": _elf_interpreter(readobj, cpp_binary)},
         "archive": {"symbols": "probe_value" in archive_symbols},
         "dlopen": {"output": dlopen_run, "interpreter": _elf_interpreter(readobj, loader_binary)},
         "rust": {"output": rust_run, "build_stderr_tail": rust_log.stderr[-2000:], "binary": str(rust_binary)},
+        **({"linux_headers": linux_headers} if linux_headers else {}),
     }
 
 

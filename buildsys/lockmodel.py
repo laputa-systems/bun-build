@@ -40,6 +40,8 @@ def expected_asset_name(name: str, triple: str) -> str | None:
         return BOOTSTRAP_ASSETS[triple]
     if name == f"ninja-oracle-{triple}":
         return NINJA_ASSETS[triple]
+    if name == f"linux-headers-{triple}":
+        return "linux-headers-7.2.1-r0.apk"
     if name in {f"kache-{triple}", f"kache-engine-{triple}"}:
         product = "kache-engine" if name.startswith("kache-engine-") else "kache"
         suffix = "-static" if triple.endswith("linux-musl") else ""
@@ -65,6 +67,10 @@ def validate_input_contract(item: locks.Input) -> None:
         raise InputContractError(
             f"{item.name}: architecture mismatch for {item.target}: asset {actual!r}, expected {expected!r}"
         )
+    if item.name == f"linux-headers-{item.target}":
+        machine = "aarch64" if item.target.startswith("aarch64-") else "x86_64"
+        if f"/{machine}/" not in urllib.parse.urlsplit(item.url).path:
+            raise InputContractError(f"{item.name}: URL is not the Alpine {machine} package")
 
 
 def validate_sources(path: Path) -> locks.SourcesLock:
