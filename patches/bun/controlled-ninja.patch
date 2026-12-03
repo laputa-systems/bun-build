@@ -4,7 +4,6 @@
    return probe.status === 0 ? undefined : `exited with ${probe.status}`;
  }
  
-+/** The controlled executor selected by the independent build, if one was provided. */
 +function controlledNinja(): string | undefined {
 +  const ninja = process.env.BUN_BUILD_NINJA;
 +  if (ninja === undefined || ninja === "") return undefined;
