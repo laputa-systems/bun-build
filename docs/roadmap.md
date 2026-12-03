@@ -4,10 +4,11 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Status
 
-- **Paused at preflight.** Bun build campaign, sequence starts at B0. Start execution when the owner says “resume the roadmap.”
-- First candidate is upstream Bun `eb788fcfeac80f6e701a25086672237775e02fe3` (1.4.6 development source), verified as the default-branch tip on 2026-12-03. No input lock, green implementation revision, qualified target, or published producer fix exists yet.
+- **B0 input lockdown complete; next is B1.** B1 owns toolchain configuration and probes, the complete dependency inventory, musl and WebKit input patches, and remaining tool pins. It requires native x86-64 Linux; do not start its host-dependent proof on Apple Silicon.
+- Fixed candidate: upstream Bun `eb788fcfeac80f6e701a25086672237775e02fe3` (1.4.6 development source), distribution identity `1.4.6-dev.eb788fcf`. `sources.lock.json`, `bootstrap.lock.json`, and `.github/tools.lock.json` now pin the source archive, Bun 1.4.5 bootstrap executables, Rust `nightly-2026-11-14`, Ninja 1.13.2 oracle, kache 2.0.0-rc.2, Gluon, and LLVM 23.1.5. No green implementation revision, qualified target, or published producer fix exists yet.
+- B0 evidence on Apple Silicon: `make lint` passed; `make test CASE=locks` passed 15 cases; a second `make update-tip` was byte-identical; `make fetch TARGET=aarch64-apple-darwin` verified 9 applicable inputs plus Gluon and LLVM and wrote the target ready state. Failure-injection tests cover bad digest, bad size, wrong executable architecture, incomplete fetch, and preservation of the prior ready state.
 - Gluon baseline is red for a validation that depends on its product. B2 owns the fix. The verified kache release pair passes a small Rust artifact-restore check on Apple Silicon. The pinned Bun compiler invocation still needs proof in B4.
-- First command on resume: `git ls-remote --symref https://github.com/oven-sh/bun.git HEAD`. Start B0 from the returned full revision. If it moved, recheck the source facts below before using them. Keep that revision fixed until the first qualification attempt finishes.
+- First command on resume: inspect `git status --short` and confirm the checkout is clean. Then provision or select native x86-64 Linux and start B1 there. Keep the Bun revision fixed until the first qualification attempt finishes; use `make update-tip` only when deliberately advancing the candidate.
 
 ## Charter
 

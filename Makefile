@@ -1,0 +1,26 @@
+PYTHON ?= sh bootstrap/buildlib-run --
+TARGET ?= aarch64-apple-darwin
+CASE ?= all
+
+.PHONY: fetch update-tip test lint clean
+
+fetch:
+	$(PYTHON) build.py fetch --target $(TARGET)
+
+update-tip:
+	$(PYTHON) build.py update-tip
+
+test:
+	$(PYTHON) build.py controller-test --case $(CASE)
+
+lint:
+	uv run --frozen ruff check build.py buildsys tests
+	uv run --frozen ty check build.py buildsys tests
+
+clean:
+	@for artifact in ./build ./dist ./.work/inputs ./.work/tools ./.ruff_cache; do \
+	  if test -L "$$artifact" || { test -e "$$artifact" && ! test -d "$$artifact"; }; then \
+	    printf '%s\n' "make clean: $$artifact must be a local build directory" >&2; exit 1; \
+	  fi; \
+	done
+	rm -rf -- ./build ./dist ./.work/inputs ./.work/tools ./.ruff_cache

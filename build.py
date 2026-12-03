@@ -1,0 +1,188 @@
+from __future__ import annotations
+
+import argparse
+import os
+import signal
+import sys
+import unittest
+from dataclasses import dataclass
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from buildlib import locks, tools
+from buildlib import targets as shared_targets
+
+from buildsys import fetch, update_tip
+from buildsys.lockmodel import InputContractError
+
+REPO_ROOT = Path(__file__).resolve().parent
+
+
+@dataclass(frozen=True)
+class OptionSpec:
+    name: str
+    metavar: str
+    help: str
+    default: str
+
+
+@dataclass(frozen=True)
+class CommandSpec:
+    name: str
+    description: str
+    example: str
+    options: tuple[OptionSpec, ...] = ()
+
+
+COMMAND_SPECS = (
+    CommandSpec(
+        "fetch",
+        "verify pinned inputs and owned tools, then publish the target's ready state",
+        "fetch --target aarch64-apple-darwin",
+        (
+            OptionSpec(
+                "--target",
+                "TRIPLE",
+                "target triple; defaults to the native target",
+                "native target",
+            ),
+        ),
+    ),
+    CommandSpec(
+        "update-tip",
+        "resolve the upstream Bun candidate once and rewrite changed input locks",
+        "update-tip",
+    ),
+    CommandSpec(
+        "controller-test",
+        "run sealed controller tests without compiling Bun",
+        "controller-test --case locks",
+        (
+            OptionSpec(
+                "--case",
+                "CASE",
+                "test module suffix, or all",
+                "all",
+            ),
+        ),
+    ),
+)
+
+
+def fail(message: str, status: int = 1) -> int:
+    print(f"error: {message}", file=sys.stderr)
+    return status
+
+
+def resolve_target(raw: str | None) -> str:
+    if raw is not None:
+        return shared_targets.target_for_triple(raw).triple
+    try:
+        return shared_targets.native_target().triple
+    except shared_targets.UnsupportedTargetError:
+        print(
+            "error: no --target given and this machine has no target description "
+            f"(supported: {list(shared_targets.TRIPLES)})",
+            file=sys.stderr,
+        )
+        raise SystemExit(2) from None
+
+
+def cmd_fetch(args: argparse.Namespace) -> int:
+    try:
+        ready = fetch.fetch_target(REPO_ROOT, args.target)
+    except (fetch.FetchInputsError, InputContractError, locks.LockError, tools.ToolError, OSError) as error:
+        return fail(str(error))
+    input_records = ready["inputs"]
+    tool_records = ready["tools"]
+    assert isinstance(input_records, list)
+    assert isinstance(tool_records, list)
+    print(f"ready: {len(input_records)} inputs, {len(tool_records)} owned tools for {args.target}")
+    return 0
+
+
+def cmd_update_tip(_args: argparse.Namespace) -> int:
+    try:
+        changed = update_tip.update(REPO_ROOT)
+    except update_tip.UpdateError as error:
+        return fail(str(error))
+    if changed:
+        print("updated: " + ", ".join(changed))
+    else:
+        print("unchanged: locks already match the resolved candidate")
+    return 0
+
+
+def cmd_controller_test(args: argparse.Namespace) -> int:
+    loader = unittest.TestLoader()
+    case = args.case or "all"
+    if case == "all":
+        suite = loader.discover(str(REPO_ROOT / "tests"), pattern="test_*.py")
+    else:
+        module_name = f"tests.test_{case}"
+        try:
+            suite = loader.loadTestsFromName(module_name)
+        except (ImportError, AttributeError) as error:
+            return fail(f"unknown test case {case!r}: {error}", 2)
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    return 0 if result.wasSuccessful() else 1
+
+
+def command_reference() -> str:
+    lines = ["command reference:"]
+    for command in COMMAND_SPECS:
+        usage = command.name + "".join(f" [{option.name} {option.metavar}]" for option in command.options)
+        lines.extend((f"  {usage}", f"      {command.description}", f"      example: build.py {command.example}"))
+        for option in command.options:
+            lines.append(f"      {option.name} {option.metavar}: {option.help} (default: {option.default})")
+    return "\n".join(lines)
+
+
+def parser() -> argparse.ArgumentParser:
+    result = argparse.ArgumentParser(
+        prog="build.py",
+        description="Bun build-system controller",
+        epilog=command_reference(),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    sub = result.add_subparsers(dest="command", required=True, title="commands")
+    for spec in COMMAND_SPECS:
+        child = sub.add_parser(spec.name, description=spec.description, epilog=f"example: build.py {spec.example}")
+        for option in spec.options:
+            child.add_argument(option.name, metavar=option.metavar, default=None, help=f"{option.help} (default: {option.default})")
+    return result
+
+
+def main(argv: list[str] | None = None) -> int:
+    arguments = sys.argv[1:] if argv is None else argv
+    if arguments == []:
+        parser().print_help()
+        return 0
+    args = parser().parse_args(arguments)
+    if args.command == "fetch":
+        try:
+            args.target = resolve_target(args.target)
+        except shared_targets.UnsupportedTargetError as error:
+            return fail(str(error), 2)
+        return cmd_fetch(args)
+    if args.command == "update-tip":
+        return cmd_update_tip(args)
+    if args.command == "controller-test":
+        return cmd_controller_test(args)
+    return fail(f"unknown command {args.command}", 2)
+
+
+def interrupted() -> int:
+    print("interrupted: verified state is retained; re-running resumes", file=sys.stderr, flush=True)
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    os.kill(os.getpid(), signal.SIGINT)
+    return 130
+
+
+if __name__ == "__main__":
+    try:
+        STATUS = main()
+    except KeyboardInterrupt:
+        STATUS = interrupted()
+    raise SystemExit(STATUS)

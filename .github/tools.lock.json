@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "tools": {
+    "gluon": {
+      "assets": {
+        "aarch64-apple-darwin": {
+          "name": "gluon-aarch64-apple-darwin.tar.xz",
+          "sha256": "763c891f7013d2d6dbeeac2ff659a90293f1c18ed68c5fee5e7adec8fe5821ec",
+          "size": 888504
+        },
+        "aarch64-unknown-linux-musl": {
+          "name": "gluon-aarch64-unknown-linux-musl.tar.xz",
+          "sha256": "1a1b9bda64c9509b2dd0fd016529471118a89169184365d687dc70c256edd208",
+          "size": 864624
+        },
+        "x86_64-unknown-linux-musl": {
+          "name": "gluon-x86_64-unknown-linux-musl.tar.xz",
+          "sha256": "78b717252c6eee005ac0f303897a7a597bfbe0bd62530afed668eb7a2033295f",
+          "size": 987300
+        }
+      },
+      "product": "gluon",
+      "repository": "laputa-systems/gluon",
+      "tag": "release-c1e2f8a9a2ddee776e41b3e2e308a8b1b61f54c0",
+      "version": ""
+    },
+    "llvm": {
+      "assets": {
+        "aarch64-apple-darwin": {
+          "name": "llvm-23.1.5-aarch64-apple-darwin.tar.xz",
+          "sha256": "201fa7104dd82d6a51f15ce19173470a02ac40ed5abcf05532c7807fc1993ffe",
+          "size": 85187076
+        },
+        "aarch64-unknown-linux-musl": {
+          "name": "llvm-23.1.5-aarch64-unknown-linux-musl.tar.xz",
+          "sha256": "7b9ebb010aee3254204c82486d960646478d642910c7d601fdf7c9dd34e2200f",
+          "size": 95356692
+        },
+        "x86_64-unknown-linux-musl": {
+          "name": "llvm-23.1.5-x86_64-unknown-linux-musl.tar.xz",
+          "sha256": "040d80686865ab2336cfaa697a1746491f499b6a1443c90bacee488a8146a4d4",
+          "size": 102487044
+        }
+      },
+      "product": "llvm",
+      "repository": "laputa-systems/llvm-prebuilt-musl",
+      "tag": "release-79a87118ebaa6b68726504cd2e65522c18da149d",
+      "version": "23.1.5"
+    }
+  }
+}

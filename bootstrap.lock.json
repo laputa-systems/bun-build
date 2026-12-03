@@ -1,0 +1,111 @@
+{
+  "bootstrap": {
+    "assets": {
+      "aarch64-apple-darwin": {
+        "name": "bun-darwin-aarch64.zip",
+        "sha256": "b5d6bc2e13caf14e57c89661e89efd073ff16165b41bfe43882616410609cd10",
+        "size": 39827261,
+        "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-darwin-aarch64.zip"
+      },
+      "aarch64-unknown-linux-musl": {
+        "name": "bun-linux-aarch64-musl.zip",
+        "sha256": "d655765d3a0c0fdf707e27c7aa1a4f2c84f1bbc1f759db7e6e3d3c5be414396c",
+        "size": 47901555,
+        "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-aarch64-musl.zip"
+      },
+      "x86_64-unknown-linux-musl": {
+        "name": "bun-linux-x64-musl.zip",
+        "sha256": "9b6bdba1fa0914b6adfe48e4438212e2c106d9199b77ba642a9b8a3968a49a59",
+        "size": 48273301,
+        "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64-musl.zip"
+      }
+    },
+    "shasums_url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/SHASUMS256.txt",
+    "tag": "bun-v1.4.5",
+    "version": "1.4.5"
+  },
+  "producers": {
+    "gluon": {
+      "tag": "release-c1e2f8a9a2ddee776e41b3e2e308a8b1b61f54c0"
+    },
+    "kache": {
+      "assets": {
+        "kache-aarch64-apple-darwin": {
+          "sha256": "cabc67be98ef7a5fdfd513f5e5bc3ce196f5e8cc4e3ce6856cde9d75a8897210",
+          "size": 304472,
+          "url": "https://github.com/joshuarli/kache/releases/download/release-7c460a8754a34374e650cb9f2a416bd8142ff161/kache-aarch64-apple-darwin.tar.xz"
+        },
+        "kache-aarch64-unknown-linux-musl": {
+          "sha256": "3e655b332805f53604336c125d37c05e61d79087013e358e4bc444afec1cbce7",
+          "size": 366608,
+          "url": "https://github.com/joshuarli/kache/releases/download/release-7c460a8754a34374e650cb9f2a416bd8142ff161/kache-aarch64-unknown-linux-musl-static.tar.xz"
+        },
+        "kache-engine-aarch64-apple-darwin": {
+          "sha256": "c591e39dd79cd0df3a709b670787316e236f41973fda9ead4b866f47c3232a93",
+          "size": 2878340,
+          "url": "https://github.com/joshuarli/kache/releases/download/release-7c460a8754a34374e650cb9f2a416bd8142ff161/kache-engine-aarch64-apple-darwin.tar.xz"
+        },
+        "kache-engine-aarch64-unknown-linux-musl": {
+          "sha256": "5c6af7899553caed7f8561669e06d74200093a1a7fafc7ffb2bc2215327c031d",
+          "size": 3129196,
+          "url": "https://github.com/joshuarli/kache/releases/download/release-7c460a8754a34374e650cb9f2a416bd8142ff161/kache-engine-aarch64-unknown-linux-musl-static.tar.xz"
+        },
+        "kache-engine-x86_64-unknown-linux-musl": {
+          "sha256": "0502f90db242d9cbab8de7b263f3171a28a52f76f707ddd4820047a32b840347",
+          "size": 3674644,
+          "url": "https://github.com/joshuarli/kache/releases/download/release-7c460a8754a34374e650cb9f2a416bd8142ff161/kache-engine-x86_64-unknown-linux-musl-static.tar.xz"
+        },
+        "kache-x86_64-unknown-linux-musl": {
+          "sha256": "08ac844c30fff2020ba483fc8b745c4d820bb556c89219d282111f3947db7813",
+          "size": 413188,
+          "url": "https://github.com/joshuarli/kache/releases/download/release-7c460a8754a34374e650cb9f2a416bd8142ff161/kache-x86_64-unknown-linux-musl-static.tar.xz"
+        }
+      },
+      "tag": "release-7c460a8754a34374e650cb9f2a416bd8142ff161",
+      "version": "2.0.0-rc.2"
+    },
+    "llvm": {
+      "tag": "release-79a87118ebaa6b68726504cd2e65522c18da149d",
+      "version": "23.1.5"
+    },
+    "ninja_oracle": {
+      "assets": {
+        "aarch64-apple-darwin": {
+          "sha256": "c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b",
+          "size": 314051,
+          "url": "https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-mac.zip"
+        },
+        "aarch64-unknown-linux-musl": {
+          "sha256": "fd2cacc8050a7f12a16a2e48f9e06fca5c14fc4c2bee2babb67b58be17a607fc",
+          "size": 126256,
+          "url": "https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-linux-aarch64.zip"
+        },
+        "x86_64-unknown-linux-musl": {
+          "sha256": "5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e2bbead6",
+          "size": 134040,
+          "url": "https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-linux.zip"
+        }
+      },
+      "tag": "v1.13.2",
+      "version": "1.13.2"
+    }
+  },
+  "rust": {
+    "channel": "nightly-2026-11-14",
+    "date": "2026-11-14",
+    "manifest_sha256": "9a25616b512f9fb59ab756dafcc7fa9fcaf4bba475024609c4f17fca506d3820",
+    "manifest_size": 923466,
+    "manifest_url": "https://static.rust-lang.org/dist/2026-11-14/channel-rust-nightly.toml",
+    "rustc_commit": "5f4effd579500175af844241eb179e756190f1e7",
+    "rustc_version": "1.102.0-nightly (5f4effd57 2026-11-13)"
+  },
+  "schema_version": 1,
+  "upstream": {
+    "default_branch": "main",
+    "distribution_version": "1.4.6-dev.eb788fcf",
+    "repository": "oven-sh/bun",
+    "revision": "eb788fcfeac80f6e701a25086672237775e02fe3",
+    "version": "1.4.6",
+    "webkit_revision": "0a29185701b5388b499ea9112f5003a3549e3423"
+  }
+}
