@@ -47,3 +47,23 @@
 +      ? undefined
 +      : (ccacheOverride ?? findTool({ names: ["ccache"], required: false })?.path);
  
+--- a/scripts/build/flags.ts
++++ b/scripts/build/flags.ts
+@@ -359,12 +359,12 @@
+   {
+     // Nix LLVM doesn't support zstd — but we target standard distros.
+     // Nix users can override via profile if needed.
+-    flag: ["-g3", "-gz=zstd"],
++    flag: ["-g3", "-gz=zlib"],
+     when: c => c.unix && c.debug && c.debugInfo === "full",
+-    desc: "Full debug info, zstd-compressed",
+-  },
+-  {
+-    flag: ["-g", "-gz=zstd"],
++    desc: "Full debug info, zlib-compressed",
++  },
++  {
++    flag: ["-g", "-gz=zlib"],
+     when: c => c.unix && c.release && c.debugInfo === "full",
+     desc: "Full debug info (types and variables) where no LTO link has to carry it: asan, assertions, --lto=off",
+   },
