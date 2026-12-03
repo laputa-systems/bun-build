@@ -111,7 +111,11 @@ def cmd_fetch(args: argparse.Namespace) -> int:
     tool_records = ready["tools"]
     assert isinstance(input_records, list)
     assert isinstance(tool_records, list)
-    print(f"ready: {len(input_records)} inputs, {len(tool_records)} owned tools for {args.target}")
+    try:
+        toolchain.prepare_language_inputs(REPO_ROOT, args.target)
+    except (toolchain.ToolchainError, fetch.FetchInputsError, InputContractError, OSError) as error:
+        return fail(str(error))
+    print(f"ready: {len(input_records)} inputs, {len(tool_records)} owned tools for {args.target}; cargo/npm caches verified")
     return 0
 
 

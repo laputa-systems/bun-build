@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import platform
 import shutil
@@ -267,6 +268,161 @@ def prepare_bun_source(root: Path, inputs: dict[str, Path]) -> Path:
     return _prepare_tree(destination, identity, populate)
 
 
+DEP_PATCHES = {
+    "highway": ["patches/highway/silence-warnings.patch", "patches/highway/sve2-requires-sve.patch"],
+    "lsqpack": ["patches/lsqpack/bss-huff-tables.patch", "patches/lsqpack/decode-room-for-bytes-in-hand.patch"],
+    "lsquic": [
+        "patches/lsquic/versions-to-string.patch",
+        "patches/lsquic/allow-no-sni.patch",
+        "patches/lsquic/skip-priority-walk.patch",
+        "patches/lsquic/hash-nested-iter.patch",
+        "patches/lsquic/abort-error-tickable.patch",
+        "patches/lsquic/disable-gquic.patch",
+        "patches/lsquic/requeue-unsent-coalesced.patch",
+        "patches/lsquic/node-quic-accessors.patch",
+        "patches/lsquic/coalesce-batch-drop.patch",
+        "patches/lsquic/connection-close-pns.patch",
+        "patches/lsquic/goaway-accept-uni-streams.patch",
+        "patches/lsquic/prq-free-returned-conns.patch",
+        "patches/lsquic/goaway-stream-id.patch",
+        "patches/lsquic/goaway-first-rejected-id.patch",
+        "patches/lsquic/initial-token-length.patch",
+        "patches/lsquic/large-header-block.patch",
+        "patches/lsquic/http1x-lsxpack-include.patch",
+    ],
+    "rust-argon2": ["patches/rust-argon2/legacy-low-memory.patch", "patches/rust-argon2/fallible-memory.patch"],
+    "tinycc": ["patches/tinycc/tcc.h.patch"],
+}
+
+
+def vendored_source_identity(commit: str, patch_contents: list[str]) -> str:
+    digest = hashlib.sha256()
+    digest.update(commit.encode())
+    for content in patch_contents:
+        digest.update(b"\0")
+        digest.update(content.replace("\r\n", "\n").encode())
+    return digest.hexdigest()[:16]
+
+
+def prepare_vendored_sources(root: Path, triple: str, source: Path) -> dict[str, Path]:
+    try:
+        document = json.loads((root / "sources.lock.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ToolchainError(f"cannot read sources.lock.json: {error}") from error
+    git = owned_tool_bin(root, "git", triple) / "git"
+    prepared: dict[str, Path] = {}
+    for item in document.get("inputs", []):
+        name = item.get("name", "")
+        if not name.startswith("dep-"):
+            continue
+        dep = name.removeprefix("dep-")
+        archive = root / ".work" / "downloads" / item["sha256"] / Path(item["url"]).name
+        if not archive.is_file():
+            raise ToolchainError(f"verified dependency archive is missing: {archive}")
+        patch_paths = [source / patch for patch in DEP_PATCHES.get(dep, [])]
+        patch_contents: list[str] = []
+        for patch in patch_paths:
+            if not patch.is_file():
+                raise ToolchainError(f"dependency patch is missing: {patch}")
+            patch_contents.append(patch.read_text(encoding="utf-8"))
+        commit = item.get("revision") or Path(item["url"]).name.removesuffix(".tar.gz")
+        identity = vendored_source_identity(commit, patch_contents)
+        destination = source / "vendor" / dep
+        reference = destination / ".ref"
+        if reference.is_file() and reference.read_text(encoding="utf-8").strip() == identity:
+            prepared[dep] = destination
+            continue
+        if destination.exists() or destination.is_symlink():
+            if not destination.is_dir() or destination.is_symlink():
+                raise ToolchainError(f"refusing to replace non-directory vendored source: {destination}")
+            shutil.rmtree(destination)
+        extract_tar(archive, destination)
+        for patch, content in zip(patch_paths, patch_contents, strict=True):
+            result = subprocess.run(
+                [str(git), "apply", "--ignore-whitespace", "--ignore-space-change", "--no-index", "-"],
+                cwd=destination,
+                input=content.replace("\r\n", "\n"),
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            if result.returncode != 0:
+                raise ToolchainError(f"patch failed for {dep}: {patch}\n{result.stderr}")
+        reference.write_text(identity + "\n", encoding="utf-8")
+        prepared[dep] = destination
+    return prepared
+
+
+def prepare_cargo_registry(root: Path, triple: str, rust: Path, source: Path) -> Path:
+    cargo_home = root / ".work" / "cargo-home" / triple
+    cargo_home.mkdir(parents=True, exist_ok=True)
+    lockfiles = [source / "Cargo.lock", rust / "lib" / "rustlib" / "src" / "rust" / "library" / "Cargo.lock"]
+    for lockfile in lockfiles:
+        if not lockfile.is_file():
+            raise ToolchainError(f"missing Cargo lockfile: {lockfile}")
+    identity = "\n".join(f"{path}:{_sha256_file(path)}" for path in lockfiles)
+    stamp = cargo_home / ".buildsys-fetch-complete"
+    if stamp.is_file() and stamp.read_text(encoding="utf-8") == identity + "\n":
+        return cargo_home
+    cargo = rust / "bin" / "cargo"
+    env = dict(os.environ)
+    env.update({
+        "CARGO_HOME": str(cargo_home),
+        "RUSTC": str(rust / "bin" / "rustc"),
+        "PATH": f"{rust / 'bin'}:{os.environ.get('PATH', '')}",
+    })
+    for manifest in (source / "Cargo.toml", rust / "lib" / "rustlib" / "src" / "rust" / "library" / "Cargo.toml"):
+        _run([str(cargo), "fetch", "--locked", "--manifest-path", str(manifest)], env=env)
+    stamp.write_text(identity + "\n", encoding="utf-8")
+    return cargo_home
+
+
+def prepare_bun_packages(root: Path, triple: str, bun: Path, source: Path) -> Path:
+    cache = root / ".work" / "bun-install-cache" / triple
+    cache.mkdir(parents=True, exist_ok=True)
+    package_dirs = [source, source / "packages" / "bun-error", source / "src" / "node-fallbacks"]
+    lockfiles = [directory / "bun.lock" for directory in package_dirs]
+    for directory, lockfile in zip(package_dirs, lockfiles, strict=True):
+        if not (directory / "package.json").is_file() or not lockfile.is_file():
+            raise ToolchainError(f"missing package.json or bun.lock in {directory}")
+    identity = "\n".join(f"{path}:{_sha256_file(path)}" for path in lockfiles) + f"\nbootstrap:{_sha256_file(bun)}"
+    stamp = cache / ".buildsys-install-complete"
+    sentinels = (
+        source / "node_modules" / ".bin" / "esbuild",
+        source / "packages" / "bun-error" / "node_modules" / "preact",
+        source / "src" / "node-fallbacks" / "node_modules" / "assert",
+    )
+    if stamp.is_file() and stamp.read_text(encoding="utf-8") == identity + "\n" and all(path.exists() for path in sentinels):
+        return cache
+    env = dict(os.environ)
+    env["BUN_INSTALL_CACHE_DIR"] = str(cache)
+    for directory in package_dirs:
+        _run([str(bun), "install", "--frozen-lockfile", "--cache-dir", str(cache)], cwd=directory, env=env)
+    missing = [str(path) for path in sentinels if not path.exists()]
+    if missing:
+        raise ToolchainError(f"bun install did not materialize expected package outputs: {', '.join(missing)}")
+    stamp.write_text(identity + "\n", encoding="utf-8")
+    return cache
+
+
+def prepare_language_inputs(root: Path, triple: str) -> dict[str, Path]:
+    inputs = _input_paths(root, triple)
+    rust = prepare_rust(root, triple, inputs)
+    bun = prepare_bootstrap_bun(root, triple, inputs)
+    source = prepare_bun_source(root, inputs)
+    vendored = prepare_vendored_sources(root, triple, source)
+    cargo_home = prepare_cargo_registry(root, triple, rust, source)
+    bun_cache = prepare_bun_packages(root, triple, bun, source)
+    return {
+        "rust": rust,
+        "bootstrap_bun": bun,
+        "source": source,
+        "cargo_home": cargo_home,
+        "bun_install_cache": bun_cache,
+        **{f"vendor/{name}": path for name, path in vendored.items()},
+    }
+
+
 def owned_tool_bin(root: Path, tool: str, triple: str) -> Path:
     lock = tools.load_lock(root / ".github" / "tools.lock.json")
     try:
@@ -288,7 +444,7 @@ def prepare_musl_sysroot(root: Path, triple: str, inputs: dict[str, Path], llvm_
     if archive is None:
         raise ToolchainError("missing musl source input")
     llvm_root = llvm_bin.parent
-    identity = "\n".join((triple, _sha256_file(archive), str(llvm_root)))
+    identity = "\n".join((triple, _sha256_file(archive), str(llvm_root), "shared-musl-v2"))
     digest = hashlib.sha256(identity.encode()).hexdigest()[:16]
     destination = root / ".work" / "sysroot" / triple / digest
     source = root / ".work" / "sysroot" / triple / f"musl-source-{digest}"
@@ -301,34 +457,41 @@ def prepare_musl_sysroot(root: Path, triple: str, inputs: dict[str, Path], llvm_
     _prepare_tree(source, _sha256_file(archive), populate_source)
 
     def populate() -> None:
-        build = source.parent / f"configure-{digest}"
+        build = source.parent / f"build-{digest}"
         shutil.rmtree(build, ignore_errors=True)
         build.mkdir(parents=True)
         machine = musl_machine(triple)
         compiler = llvm_bin / "clang"
-        _run([str(source / "configure"), f"--target={machine}", "--prefix=/usr", f"CC={compiler}", "CFLAGS=-O2"], cwd=build)
-        _run(["make", "-C", str(build), f"DESTDIR={destination}", "install-headers"], cwd=build)
-        libdir = destination / "usr" / "lib"
-        libdir.mkdir(parents=True, exist_ok=True)
-        bundled = llvm_root / "lib" / "musl"
-        if not bundled.is_dir():
-            raise ToolchainError(f"owned LLVM lacks bundled musl runtime: {bundled}")
-        for child in bundled.iterdir():
-            if child.is_file():
-                shutil.copy2(child, libdir / child.name)
-        loaderdir = destination / "lib"
-        loaderdir.mkdir(parents=True, exist_ok=True)
-        machine = musl_machine(triple)
-        loader = loaderdir / f"ld-musl-{machine}.so.1"
-        if not loader.exists():
-            os.symlink("../usr/lib/libc.so", loader)
+        builtins = list((llvm_root / "lib" / "clang").glob(f"*/lib/linux/libclang_rt.builtins-{machine}.a"))
+        if len(builtins) != 1:
+            raise ToolchainError(f"owned LLVM does not have exactly one compiler-rt builtins archive for {machine}")
+        env = dict(os.environ)
+        env.update({
+            "CC": f"{compiler} --target={triple}",
+            "AR": str(llvm_bin / "llvm-ar"),
+            "RANLIB": str(llvm_bin / "llvm-ranlib"),
+            "LIBCC": str(builtins[0]),
+        })
+        _run([str(source / "configure"), f"--target={machine}", "--prefix=/usr", "--disable-wrapper"], cwd=build, env=env)
+        jobs = os.environ.get("CPU_SLOT_COUNT") or "2"
+        _run(["make", "-C", str(build), f"-j{jobs}"], cwd=build, env=env)
+        _run(["make", "-C", str(build), f"DESTDIR={destination}", "install"], cwd=build, env=env)
+        loader = destination / "lib" / f"ld-musl-{machine}.so.1"
+        libc = destination / "usr" / "lib" / "libc.so"
+        if libc.is_file():
+            loader.parent.mkdir(parents=True, exist_ok=True)
+            if loader.is_symlink() or loader.exists():
+                loader.unlink()
+            shutil.copy2(libc, loader)
         shutil.rmtree(build, ignore_errors=True)
         if not (destination / "usr" / "include" / "stdio.h").is_file():
             raise ToolchainError("musl sysroot lacks stdio.h")
-        if not (libdir / "libc.a").is_file():
+        if not (destination / "usr" / "lib" / "libc.a").is_file():
             raise ToolchainError("musl sysroot lacks libc.a")
+        if not loader.is_file():
+            raise ToolchainError(f"musl sysroot lacks {loader.name}")
 
-    return _prepare_tree(destination, identity + "\nheaders", populate)
+    return _prepare_tree(destination, identity, populate)
 
 
 def native_machine() -> str:
@@ -375,7 +538,7 @@ def run_native_probes(root: Path, triple: str, llvm_bin: Path, rust: Path, sysro
     compile_env["PATH"] = f"{llvm_bin}:{rust / 'bin'}:{os.environ.get('PATH', '')}"
 
     c_source = work / "probe.c"
-    c_source.write_text('#include <stdio.h>\nconst char *probe_value(void) { return "c-ok"; }\nint main(void) { puts(probe_value()); return 0; }\n')
+    c_source.write_text('const char *probe_value(void) { return "c-ok"; }\n')
     c_object = work / "probe.o"
     c_archive = work / "libprobe.a"
     c_binary = work / "probe-c"
@@ -386,7 +549,7 @@ def run_native_probes(root: Path, triple: str, llvm_bin: Path, rust: Path, sysro
         raise ToolchainError("archive probe did not record probe_value")
     main_source = work / "main.c"
     main_source.write_text('extern const char *probe_value(void);\n#include <stdio.h>\nint main(void) { puts(probe_value()); return 0; }\n')
-    _compile_probe(cc, main_source, c_binary, [*target_flags, "-O2", str(c_archive)], compile_env)
+    _run([cc, *target_flags, "-O2", str(main_source), str(c_archive), "-o", str(c_binary)], env=compile_env)
     c_run = _output([str(c_binary)])
     if c_run != "c-ok":
         raise ToolchainError(f"C probe printed {c_run!r}")
@@ -419,7 +582,7 @@ def run_native_probes(root: Path, triple: str, llvm_bin: Path, rust: Path, sysro
     rustc = rust / "bin" / "rustc"
     rust_env = dict(compile_env)
     rust_env.update({
-        "CARGO_HOME": str(work / "cargo-home"),
+        "CARGO_HOME": str(root / ".work" / "cargo-home" / triple),
         "CARGO_TARGET_DIR": str(work / "cargo-target"),
         "CARGO_NET_OFFLINE": "true",
         "RUSTC": str(rustc),
