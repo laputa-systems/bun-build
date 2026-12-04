@@ -75,6 +75,13 @@ class FunctionalHarnessTest(unittest.TestCase):
 
 
 class BinaryHarnessTest(unittest.TestCase):
+    def test_root_home_is_distinct_from_virtual_roots_and_icu_resources(self):
+        home = Path("/root")
+        embedded = b"/$bunfs/root/compiled.js\0B:/~BUN/root/\0icudt79l/root.res\0crypto/root_certs.cpp"
+        self.assertFalse(qualify.contains_build_path(embedded, home))
+        for leaked in (b"/root", b"source=/root/.cargo/registry", b"-I/root/include"):
+            self.assertTrue(qualify.contains_build_path(embedded + b"\0" + leaked, home))
+
     def test_a_loader_shared_libraries_and_leaked_paths_fail(self):
         good = {"arch": "x86_64", "stack_nx": True, "rpaths": [], "interpreter": None, "dependencies": [], "leaked_paths": []}
         self.assertEqual(qualify.binary_failures(TRIPLE, good), [])

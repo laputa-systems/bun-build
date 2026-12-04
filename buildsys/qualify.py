@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from collections.abc import Mapping
@@ -173,6 +174,15 @@ def run_functional(executable: Path, checks: tuple[Check, ...], fixtures: Path, 
 DARWIN_SYSTEM_PREFIXES = ("/usr/lib/", "/System/Library/")
 
 
+def contains_build_path(contents: bytes, path: Path) -> bool:
+    directory = os.fsencode(path)
+    for match in re.finditer(re.escape(directory) + rb"(?=/|[^\w.~-]|$)", contents):
+        if directory == b"/root" and contents.endswith((b"/$bunfs", b"B:/~BUN"), 0, match.start()):
+            continue
+        return True
+    return False
+
+
 def binary_facts(root: Path, triple: str, executable: Path) -> dict[str, object]:
     try:
         if triple.endswith("apple-darwin"):
@@ -183,7 +193,7 @@ def binary_facts(root: Path, triple: str, executable: Path) -> dict[str, object]
         raise QualificationError(f"cannot inspect {executable}: {error}") from error
     contents = executable.read_bytes()
     facts["leaked_paths"] = sorted(
-        str(path) for path in {root.resolve(), Path.home().resolve()} if str(path).encode() in contents
+        str(path) for path in {root.resolve(), Path.home().resolve()} if contains_build_path(contents, path)
     )
     return facts
 
