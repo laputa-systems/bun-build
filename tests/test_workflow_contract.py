@@ -103,7 +103,10 @@ class ReleaseRefTest(unittest.TestCase):
     def test_every_release_job_waits_for_the_preflight(self):
         text = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
         self.assertIn("on:\n  workflow_dispatch:\n\n", text)
-        self.assertIn("build.py release-preflight", job("release.yml", "preflight"))
+        preflight = job("release.yml", "preflight")
+        before_checkout = preflight[:preflight.index("uses: actions/checkout")]
+        self.assertIn("if: github.ref != format('refs/heads/{0}', github.event.repository.default_branch)\n        run: exit 1", before_checkout)
+        self.assertIn("build.py release-preflight", preflight)
         self.assertIn("build.py release-preflight", job("release.yml", "release"))
         for name in _job_names(text):
             if name != "preflight":
