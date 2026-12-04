@@ -85,6 +85,7 @@ class BinaryHarnessTest(unittest.TestCase):
 
 class CacheMismatchHarnessTest(unittest.TestCase):
     def test_an_unexplained_cache_mismatch_fails(self):
+        (REPO_ROOT / ".work" / "tmp").mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=REPO_ROOT / ".work" / "tmp") as raw:
             root = Path(raw)
             source = root / "source"
