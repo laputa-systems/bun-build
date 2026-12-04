@@ -290,3 +290,19 @@
  #define DEFINES_SIGNAL_FUNCTIONS_OF_LIBC 1
  #else
  #define DEFINES_SIGNAL_FUNCTIONS_OF_LIBC 0
+--- a/scripts/build/flags.ts
++++ b/scripts/build/flags.ts
+@@ -1822,11 +1822,11 @@
+ }
+
+ /**
+- * Whether BunSignalActions.cpp defines functions of libc: with the ahead-of-time compiler's run time, on glibc and musl.
++ * Whether BunSignalActions.cpp defines functions of libc: with the ahead-of-time compiler's run time, on glibc.
+  * A sanitizer's run time defines them itself.
+  */
+ export function definesLibcFunctions(cfg: Pick<Config, "aot" | "linux" | "abi" | "asan">): boolean {
+-  return cfg.aot && cfg.linux && cfg.abi !== "android" && !cfg.asan;
++  return cfg.aot && cfg.linux && cfg.abi !== "android" && cfg.abi !== "musl" && !cfg.asan;
+ }
+
+ /** A second, anonymous version script: the names in it are exported without a version. */
