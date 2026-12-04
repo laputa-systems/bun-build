@@ -99,7 +99,7 @@ def prepare_icu(
     sysroot: Path | None,
     jobs: int = 2,
 ) -> Path:
-    if triple != "x86_64-unknown-linux-musl":
+    if triple not in ("x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"):
         raise BunBuildError(f"controlled ICU compilation is not yet qualified for {triple}")
     archive = inputs.get("icu4c")
     if archive is None:
@@ -136,11 +136,11 @@ def prepare_icu(
     env = dict(os.environ)
     # GNU make propagates command-line variables to recursive make through
     # MAKEFLAGS. ICU uses TARGET for each library/executable name, so the
-    # controller's TARGET=x86_64-... must not leak into its build.
+    # controller's TARGET=... must not leak into its build.
     env.pop("MAKEFLAGS", None)
     env.pop("MFLAGS", None)
     env.pop("TARGET", None)
-    target = "x86_64-alpine-linux-musl"
+    target = f"{toolchain.musl_machine(triple)}-alpine-linux-musl"
     triple_flags = f"--target={target}" + (f" --sysroot={sysroot}" if sysroot else "")
     env["PATH"] = f"{llvm_bin}:" + env.get("PATH", "")
     env.update({
