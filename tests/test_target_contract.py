@@ -129,7 +129,7 @@ class TargetContractTest(unittest.TestCase):
     def test_darwin_builds_against_the_pinned_deployment_target(self):
         prepared: dict[str, object] = {
             "cache_dir": Path("/cache"),
-            "language": {"rust": Path("/rust"), "bootstrap_bun": Path("/bun/bun"), "cargo_home": Path("/cargo"), "bun_install_cache": Path("/bic")},
+            "language": {"source": Path("/root/source"), "rust": Path("/rust"), "bootstrap_bun": Path("/bun/bun"), "cargo_home": Path("/cargo"), "bun_install_cache": Path("/bic")},
             "llvm_bin": Path("/llvm/bin"),
             "gluon_bin": Path("/gluon"),
             "cmake_bin": Path("/cmake"),
