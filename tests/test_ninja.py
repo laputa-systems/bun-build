@@ -399,7 +399,8 @@ class NinjaParityTest(unittest.TestCase):
             with source:
                 (source_dir / "scripts" / "build.ts").write_bytes(source.read())
         patch = (REPO_ROOT / "patches" / "bun" / "controlled-ninja.patch").read_text()
-        driver_patch = "--- a/scripts/build.ts\n" + patch.split("--- a/scripts/build.ts\n", 1)[1]
+        file_header = "--- a/scripts/build.ts\n"
+        driver_patch = file_header + patch.split(file_header, 1)[1].split("\n--- a/", 1)[0].rstrip("\n") + "\n"
         applied = subprocess.run(["patch", "-p1"], cwd=source_dir, input=driver_patch, text=True, capture_output=True, check=False)
         self.assertEqual(applied.returncode, 0, applied.stdout + applied.stderr)
         driver_source = (source_dir / "scripts" / "build.ts").read_text()
