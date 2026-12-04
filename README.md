@@ -37,8 +37,10 @@ sealed test. Cases that build or run Bun:
 | `cache` | Cold and warm kache builds match cache-off bytes, and the warm build restores without recompiling. |
 | `product` | The built executable passes the functional and binary qualification suite. |
 | `qualification-harness` | Wrong identity, changed bytes, missing capabilities and cache mismatches fail. |
-| `target-contract` | Each target's executable has its architecture, loader or deployment target, system-only runtime libraries, PIE and no search paths. |
+| `target-contract` | Linux executables use the target architecture, have a non-executable stack, and carry no interpreter or shared-library dependencies. Darwin executables are arm64 PIEs with the configured deployment target and system libraries. Every target rejects embedded search paths. |
 | `workflow-contract` | Unchanged candidates deduplicate, changed inputs requalify, failed candidates are kept, only default-branch dispatches release, and assembled bytes are the built bytes. |
+
+The fully static Linux build supports built-in modules. Loading shared libraries through Bun FFI or native Node addons is unsupported on Linux. Darwin qualification exercises both interfaces.
 
 `verify` extracts the packaged archive and runs the same qualification suite on
 the extracted executable.
