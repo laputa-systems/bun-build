@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import tempfile
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -93,6 +94,37 @@ class TargetContractTest(unittest.TestCase):
         self.assertIn("expected macos 13.0", " ".join(qualify.binary_failures(triple, newer)))
         foreign = {**good_facts(triple), "dependencies": ["/usr/lib/libSystem.B.dylib", "/opt/homebrew/lib/libicuuc.77.dylib"]}
         self.assertIn("/opt/homebrew/lib/libicuuc.77.dylib", " ".join(qualify.binary_failures(triple, foreign)))
+
+    def test_linux_icu_uses_the_target_architecture(self):
+        for triple, machine in (("x86_64-unknown-linux-musl", "x86_64"), ("aarch64-unknown-linux-musl", "aarch64")):
+            with self.subTest(triple=triple), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                archive = root / "icu.tgz"
+                archive.write_bytes(b"archive")
+                icu = root / "webkit" / "icu"
+                icu.mkdir(parents=True)
+                for name in ("source.json", "udata-decompress-hook.patch", "decnum-allocation-failure.patch"):
+                    (icu / name).write_text("fixture", encoding="utf-8")
+
+                def extract(_archive, destination):
+                    source = destination / "source"
+                    source.mkdir(parents=True)
+                    (source / "configure").touch()
+
+                with (
+                    unittest.mock.patch.object(toolchain, "extract_tar", side_effect=extract),
+                    unittest.mock.patch.object(bunbuild.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")),
+                    unittest.mock.patch.object(bunbuild, "_checked_run", side_effect=RuntimeError("configured")) as run,
+                    self.assertRaisesRegex(RuntimeError, "configured"),
+                ):
+                    bunbuild.prepare_icu(root, triple, {"icu4c": archive}, root / "webkit", Path("/llvm/bin"), Path("/sysroot"))
+                env = run.call_args.kwargs["env"]
+                self.assertEqual(env["CC"], f"/llvm/bin/clang --target={machine}-alpine-linux-musl --sysroot=/sysroot")
+                self.assertEqual(env["CXX"], f"/llvm/bin/clang++ --target={machine}-alpine-linux-musl --sysroot=/sysroot")
+
+    def test_icu_rejects_non_linux_targets(self):
+        with self.assertRaisesRegex(bunbuild.BunBuildError, "not yet qualified"):
+            bunbuild.prepare_icu(Path("/root"), "aarch64-apple-darwin", {}, Path("/webkit"), Path("/llvm/bin"), None)
 
     def test_darwin_builds_against_the_pinned_deployment_target(self):
         prepared: dict[str, object] = {
