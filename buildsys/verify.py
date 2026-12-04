@@ -34,9 +34,9 @@ def verify(root: Path, triple: str, dist: Path | None = None) -> dict[str, objec
     directory = root / "dist" / triple if dist is None else dist
     try:
         if (directory / release.CHECKSUMS_NAME).exists():
-            releaseflow.check_release(root, directory, [triple])
+            release.verify_sha256sums(directory)
         archive, _, manifest = releaseflow.check_archive(directory, triple)
-    except releaseflow.ReleaseFlowError as error:
+    except (releaseflow.ReleaseFlowError, release.ReleaseError) as error:
         raise VerifyError(str(error)) from error
     if archive.name != product.archive_name(facts["version"], triple):
         raise VerifyError(f"packaged archive {archive.name} is not the pinned Bun version {facts['version']}")

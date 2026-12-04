@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import shutil
 from pathlib import Path
@@ -40,8 +41,23 @@ def package(root: Path, triple: str) -> dict[str, object]:
     source = language["source"]
     build_dir = prepared["build_dir"]
     assert isinstance(source, Path) and isinstance(build_dir, Path)
+    record_path = root / ".work" / "build-record" / f"{triple}.json"
+    try:
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        provenance = releaseflow.provenance(root, triple)
+    except (OSError, ValueError, releaseflow.ReleaseFlowError) as error:
+        raise PackageError(f"cannot read successful build identity; build first: {error}") from error
+    if not isinstance(record, dict):
+        raise PackageError("invalid successful build identity; build first")
+    for field in ("candidate_identity", "build_repository_revision"):
+        if record.get(field) != provenance[field]:
+            raise PackageError(f"built Bun does not match checkout {field}; rebuild first")
+    if record.get("target") != triple:
+        raise PackageError("built Bun target does not match; rebuild first")
     stage = root / ".work" / "package" / triple / "stage"
     install_root = stage_product(source, build_dir, stage)
+    if record.get("sha256") != hashing.sha256_file(install_root / "bin" / "bun"):
+        raise PackageError("built Bun executable does not match successful build; rebuild first")
     facts = product.upstream_facts(root)
     dist = root / "dist" / triple
     archive = dist / product.archive_name(facts["version"], triple)
@@ -51,13 +67,8 @@ def package(root: Path, triple: str) -> dict[str, object]:
         "archive": archive.name,
         "sha256": archive_sha256,
         "size": archive.stat().st_size,
-        "upstream_revision": facts["revision"],
-        "webkit_revision": facts["webkit_revision"],
     }
-    try:
-        extra.update(releaseflow.provenance(root, triple))
-    except releaseflow.ReleaseFlowError as error:
-        raise PackageError(str(error)) from error
+    extra.update(provenance)
     manifest = release.build_manifest(
         product=product.PRODUCT,
         version=facts["version"],

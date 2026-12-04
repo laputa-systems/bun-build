@@ -10,7 +10,9 @@ import subprocess
 from enum import StrEnum
 from pathlib import Path
 
-from buildsys import toolchain, webkit
+from buildlib import hashing
+
+from buildsys import releaseflow, toolchain, webkit
 from buildsys.lockmodel import write_json_atomic
 
 
@@ -396,6 +398,12 @@ def offline_graph(root: Path, triple: str, jobs: int = 2) -> dict[str, object]:
 
 
 def build(root: Path, triple: str, jobs: int, cache: CacheMode = CacheMode.OFF) -> dict[str, object]:
+    record_path = root / ".work" / "build-record" / f"{triple}.json"
+    record_path.unlink(missing_ok=True)
+    try:
+        identity = releaseflow.build_identity(root)
+    except releaseflow.ReleaseFlowError as error:
+        raise BunBuildError(str(error)) from error
     configured = configure(root, triple, cache)
     prepared = configured["prepared"]
     assert isinstance(prepared, dict)
@@ -435,6 +443,13 @@ def build(root: Path, triple: str, jobs: int, cache: CacheMode = CacheMode.OFF) 
             subprocess.run([str(kache), "daemon", "stop"], cwd=source, env=env, capture_output=True, check=False)
     candidates = sorted(build_dir.glob("bun*"))
     executables = [path for path in candidates if path.is_file() and os.access(path, os.X_OK)]
-    if not executables:
+    binary = build_dir / "bun"
+    if not binary.is_file() or not os.access(binary, os.X_OK):
         raise BunBuildError(f"build completed without a Bun executable in {build_dir}")
+    try:
+        if identity != releaseflow.build_identity(root):
+            raise BunBuildError("candidate or build repository revision changed during build")
+    except releaseflow.ReleaseFlowError as error:
+        raise BunBuildError(str(error)) from error
+    write_json_atomic(record_path, {**identity, "target": triple, "sha256": hashing.sha256_file(binary)})
     return {**configured, "build": result, "executables": executables}

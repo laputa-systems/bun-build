@@ -38,11 +38,15 @@ def candidate_identity(root: Path) -> str:
     return digest.hexdigest()
 
 
-def provenance(root: Path, triple: str) -> dict[str, release.JSONInput]:
+def build_identity(root: Path) -> dict[str, str]:
     result = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, text=True, capture_output=True, check=False)
     revision = result.stdout.strip()
     if result.returncode != 0 or len(revision) != 40:
         raise ReleaseFlowError("cannot determine build repository revision")
+    return {"candidate_identity": candidate_identity(root), "build_repository_revision": revision}
+
+
+def provenance(root: Path, triple: str) -> dict[str, release.JSONInput]:
     try:
         source_lock = locks.load_sources(root / "sources.lock.json")
         tool_lock = tools.load_lock(root / ".github" / "tools.lock.json")
@@ -72,8 +76,7 @@ def provenance(root: Path, triple: str) -> dict[str, release.JSONInput]:
     return {
         "upstream_revision": facts["revision"],
         "webkit_revision": facts["webkit_revision"],
-        "candidate_identity": candidate_identity(root),
-        "build_repository_revision": revision,
+        **build_identity(root),
         "patches": patches,
         "toolchain": {"owned_tools": owned_tools, "inputs": inputs},
     }
@@ -146,15 +149,10 @@ def assemble(root: Path, triples: list[str]) -> Path:
     if destination.exists():
         shutil.rmtree(destination)
     destination.mkdir(parents=True)
-    manifests: dict[str, dict[str, object]] = {}
     for triple in triples:
-        archive, manifest_path, manifest = check_archive(root / "dist" / triple, triple)
+        archive, manifest_path, _ = check_archive(root / "dist" / triple, triple)
         shutil.copyfile(archive, destination / archive.name)
         shutil.copyfile(manifest_path, destination / manifest_path.name)
-        manifests[triple] = manifest
-    check_shared_identity(manifests)
-    for triple, manifest in manifests.items():
-        check_provenance(root, triple, manifest)
     release.write_sha256sums(destination)
     check_release(root, destination, triples)
     return destination

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from buildlib import hashing, release
 
-from buildsys import package, product, qualify, releaseflow, verify
+from buildsys import bunbuild, package, product, qualify, releaseflow, verify
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -72,7 +72,13 @@ exit 1
         build.mkdir()
         shutil.copyfile(root / "tree" / "bin" / "bun", build / "bun")
         (build / "bun").chmod(0o755)
-        with unittest.mock.patch.object(package.bunbuild, "prepare_build", return_value={"language": {"source": source}, "build_dir": build}):
+        prepared = {"language": {"source": source, "bootstrap_bun": build / "bootstrap"}, "build_dir": build, "cache_dir": root / "cache", "kache": None}
+        with (
+            unittest.mock.patch.object(bunbuild, "configure", return_value={"prepared": prepared, "env": {}}),
+            unittest.mock.patch.object(bunbuild, "_run_logged"),
+            unittest.mock.patch.object(package.bunbuild, "prepare_build", return_value=prepared),
+        ):
+            bunbuild.build(root, triple, 2)
             package.package(root, triple)
         manifest_path = root / "dist" / triple / product.manifest_name("1.4.6-dev.eb788fcf", triple)
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -85,6 +91,39 @@ exit 1
         patch.write_bytes(patch.read_bytes() + b"changed")
         with self.assertRaisesRegex(verify.VerifyError, "candidate_identity"):
             verify.verify(root, triple)
+
+    def test_package_rejects_a_binary_built_before_a_lock_change(self):
+        root = self.fixture_root()
+        triple = "aarch64-apple-darwin"
+        source = root / "source"
+        source.mkdir()
+        (source / "LICENSE.md").write_text("license", encoding="utf-8")
+        build = root / "build"
+        build.mkdir()
+        shutil.copyfile(root / "tree" / "bin" / "bun", build / "bun")
+        (build / "bun").chmod(0o755)
+        prepared = {"language": {"source": source, "bootstrap_bun": build / "bootstrap"}, "build_dir": build, "cache_dir": root / "cache", "kache": None}
+        with (
+            unittest.mock.patch.object(bunbuild, "configure", return_value={"prepared": prepared, "env": {}}),
+            unittest.mock.patch.object(bunbuild, "_run_logged"),
+            unittest.mock.patch.object(bunbuild, "prepare_build", return_value=prepared),
+        ):
+            bunbuild.build(root, triple, 2)
+            lock = root / ".github" / "tools.lock.json"
+            lock.write_bytes(lock.read_bytes() + b" ")
+            with self.assertRaisesRegex(package.PackageError, "candidate_identity"):
+                package.package(root, triple)
+            lock.write_bytes(lock.read_bytes()[:-1])
+            (build / "bun").write_text("changed executable", encoding="utf-8")
+            with self.assertRaisesRegex(package.PackageError, "executable does not match"):
+                package.package(root, triple)
+            with (
+                unittest.mock.patch.object(bunbuild, "_run_logged", side_effect=bunbuild.BunBuildError("failed")),
+                self.assertRaisesRegex(bunbuild.BunBuildError, "failed"),
+            ):
+                bunbuild.build(root, triple, 2)
+            with self.assertRaisesRegex(package.PackageError, "build first"):
+                package.package(root, triple)
 
     def test_verify_qualifies_the_extracted_executable(self):
         root = self.fixture_root()
