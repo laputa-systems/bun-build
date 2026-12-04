@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import tempfile
 import unittest
@@ -95,6 +96,9 @@ class CacheMismatchHarnessTest(unittest.TestCase):
             def fake_build(_root: Path, _triple: str, _jobs: int, _cache: bunbuild.CacheMode) -> dict[str, object]:
                 (build_dir / "obj").mkdir(parents=True, exist_ok=True)
                 (build_dir / "obj" / "a.o").write_bytes(next(outputs))
+                (source / "LICENSE.md").write_text("license\n")
+                (build_dir / "bun").write_bytes(b"executable")
+                (build_dir / "bun").chmod(0o755)
                 return {}
 
             with (
@@ -104,6 +108,38 @@ class CacheMismatchHarnessTest(unittest.TestCase):
             ):
                 cachecheck.cache_equivalence(root, TRIPLE, 1)
             self.assertTrue((root / ".work" / "cache-equivalence" / TRIPLE / "report.json").is_file())
+
+    def test_package_mismatch_fails_even_when_build_artifacts_match(self):
+        (REPO_ROOT / ".work" / "tmp").mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=REPO_ROOT / ".work" / "tmp") as raw:
+            root = Path(raw)
+            source = root / "source"
+            build_dir = source / "build" / "release-local"
+            prepared = {"language": {"source": source}, "build_dir": build_dir, "kache": root / "kache"}
+            licenses = iter(["reference\n", "changed\n", "reference\n"])
+            dist = root / "dist" / TRIPLE
+            dist.mkdir(parents=True)
+            (dist / "release.tar.xz").write_bytes(b"existing release")
+
+            def fake_build(_root: Path, _triple: str, _jobs: int, _cache: bunbuild.CacheMode) -> dict[str, object]:
+                build_dir.mkdir(parents=True, exist_ok=True)
+                (build_dir / "bun").write_bytes(b"executable")
+                (build_dir / "bun").chmod(0o755)
+                (source / "LICENSE.md").write_text(next(licenses))
+                return {}
+
+            with (
+                unittest.mock.patch.object(bunbuild, "prepare_build", return_value=prepared),
+                unittest.mock.patch.object(bunbuild, "build", side_effect=fake_build),
+                unittest.mock.patch.object(cachecheck, "require_warm_restores", return_value=[]),
+                unittest.mock.patch.object(cachecheck, "mutation_checks", return_value={}),
+                self.assertRaisesRegex(cachecheck.CacheCheckError, "cold: package archive differs"),
+            ):
+                cachecheck.cache_equivalence(root, TRIPLE, 1)
+            report = json.loads((root / ".work" / "cache-equivalence" / TRIPLE / "report.json").read_text())
+            self.assertFalse(report["runs"]["cold"]["package_matches"])
+            self.assertTrue(report["runs"]["warm"]["package_matches"])
+            self.assertEqual((dist / "release.tar.xz").read_bytes(), b"existing release")
 
 
 if __name__ == "__main__":

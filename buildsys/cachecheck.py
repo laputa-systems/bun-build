@@ -8,11 +8,14 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
-from buildsys import bunbuild
+from buildlib import release
+
+from buildsys import bunbuild, package, product
 from buildsys.lockmodel import write_json_atomic
 
 ARTIFACT_SUFFIXES = (".o", ".a", ".rlib")
@@ -51,6 +54,19 @@ def compare_artifacts(reference: dict[str, str], candidate: dict[str, str]) -> d
         "unexpected": sorted(candidate.keys() - reference.keys()),
         "different": sorted(name for name in reference.keys() & candidate.keys() if reference[name] != candidate[name]),
     }
+
+
+def package_digest(root: Path, source: Path, build_dir: Path) -> str:
+    scratch = root / ".work" / "cache-equivalence"
+    scratch.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=scratch) as temporary:
+        work = Path(temporary)
+        try:
+            tree = package.stage_product(source, build_dir, work / "stage")
+        except package.PackageError as error:
+            raise CacheCheckError(f"cannot stage cache comparison package: {error}") from error
+        archive = release.create_archive(tree, work / "bun.tar.xz", mtime=0, prefix=product.INSTALL_DIRNAME)
+        return _sha256(archive)
 
 
 def event_language(event: dict[str, object]) -> str:
@@ -126,6 +142,7 @@ def cache_equivalence(root: Path, triple: str, jobs: int) -> dict[str, object]:
     _remove_owned_tree(build_dir, source)
     bunbuild.build(root, triple, jobs, bunbuild.CacheMode.OFF)
     reference = artifact_digests(build_dir)
+    reference_package = package_digest(root, source, build_dir)
 
     _remove_owned_tree(store, root / ".work")
     runs: dict[str, object] = {}
@@ -136,8 +153,12 @@ def cache_equivalence(root: Path, triple: str, jobs: int) -> dict[str, object]:
         bunbuild.build(root, triple, jobs, bunbuild.CacheMode.KACHE)
         summary = summarize_events(read_events(runtime, after=offset))
         comparison = compare_artifacts(reference, artifact_digests(build_dir))
-        runs[name] = {"events": summary, "artifacts": comparison}
+        archive = package_digest(root, source, build_dir)
+        package_matches = archive == reference_package
+        runs[name] = {"events": summary, "artifacts": comparison, "package_sha256": archive, "package_matches": package_matches}
         failures.extend(f"{name}: {kind} {', '.join(names[:10])}" for kind, names in comparison.items() if names)
+        if not package_matches:
+            failures.append(f"{name}: package archive differs")
     warm = runs["warm"]
     assert isinstance(warm, dict)
     failures.extend(require_warm_restores(warm["events"]))
@@ -148,6 +169,7 @@ def cache_equivalence(root: Path, triple: str, jobs: int) -> dict[str, object]:
         "target": triple,
         "kache": str(kache),
         "reference_artifacts": len(reference),
+        "reference_package_sha256": reference_package,
         "runs": runs,
         "failures": failures,
     }
