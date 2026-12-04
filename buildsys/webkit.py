@@ -70,10 +70,10 @@ def _valid_checkout(git: Path, path: Path, revision: str, env: dict[str, str]) -
     try:
         head = _git(git, path, "rev-parse", "HEAD", env=env)
         object_name = _git(git, path, "rev-parse", f"{revision}^{{commit}}", env=env)
-        _git(git, path, "diff-index", "--quiet", "HEAD", "--", env=env)
+        tracked_changes = _git(git, path, "status", "--porcelain=v1", "--untracked-files=no", env=env)
     except WebKitError:
         return False
-    return head == revision and object_name == revision
+    return head == revision and object_name == revision and tracked_changes == ""
 
 
 def _fetch_into(git: Path, path: Path, revision: str, env: dict[str, str]) -> None:

@@ -62,6 +62,40 @@ class WebKitRevisionContractTest(unittest.TestCase):
                 helper.chmod(0o755)
                 self.assertEqual(webkit._https_helper(git, root, env), helper)
 
+    def test_restored_checkout_refreshes_stats_and_still_rejects_tracked_changes(self):
+        executable = shutil.which("git")
+        if executable is None:
+            self.skipTest("a host Git is required for the restored checkout fixture")
+        git = Path(executable)
+        env = webkit._git_environment(git)
+        scratch = REPO_ROOT / ".work" / "tmp"
+        scratch.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=scratch) as raw:
+            source = Path(raw) / "source"
+            source.mkdir()
+            webkit._git(git, source, "init", "-q", "--object-format=sha1", env=env)
+            (source / "fixture").write_text("pinned\n", encoding="utf-8")
+            webkit._git(git, source, "add", "fixture", env=env)
+            webkit._git(git, source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                        "commit", "-qm", "source", env=env)
+            revision = webkit._git(git, source, "rev-parse", "HEAD", env=env)
+            (source / ".git" / "buildsys-webkit").write_text(revision + "\n", encoding="utf-8")
+
+            restored = Path(raw) / "restored"
+            shutil.copytree(source, restored, symlinks=True)
+            fixture = restored / "fixture"
+            self.assertNotEqual((source / "fixture").stat().st_ino, fixture.stat().st_ino)
+            (restored / "generated").touch()
+            (restored / ".git" / "index.lock").touch()
+            self.assertTrue(webkit._valid_checkout(git, restored, revision, env))
+            (restored / ".git" / "index.lock").unlink()
+
+            fixture.write_text("edited\n", encoding="utf-8")
+            self.assertFalse(webkit._valid_checkout(git, restored, revision, env))
+            webkit._git(git, restored, "add", "fixture", env=env)
+            shutil.copy2(source / "fixture", fixture)
+            self.assertFalse(webkit._valid_checkout(git, restored, revision, env))
+
     def test_https_helper_is_scoped_and_unverified_checkout_is_removed(self):
         git_executable = shutil.which("git")
         if git_executable is None:
