@@ -23,6 +23,11 @@ when the resolved input set changes. `fetch` verifies the target's cached
 inputs before publishing that target's ready state. A failed refetch leaves the
 last verified ready state in place.
 
+Preparing the WebKit checkout on a clean host requires a Git installation on
+`PATH` with `git-remote-https` and a trusted CA store. The pinned Git uses that
+helper for transport and verifies the fetched commit before checking it out.
+The fetch ignores user and system Git configuration.
+
 `build` runs Bun's own build driver with the pinned toolchain, Gluon as Ninja,
 and networking disabled on Linux. `CACHE=off` (the default) compiles directly;
 `CACHE=kache` launches C/C++ compiles and wraps rustc with the pinned kache

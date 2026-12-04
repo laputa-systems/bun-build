@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
+import shutil
 import tarfile
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from buildsys import toolchain
+from buildsys import toolchain, webkit
 from buildsys.toolchain import vendored_source_identity
 from buildsys.webkit import WebKitError, webkit_revision
 
@@ -37,6 +39,88 @@ class WebKitRevisionContractTest(unittest.TestCase):
             self.assertRaises(WebKitError),
         ):
             webkit_revision(__import__("pathlib").Path("/unused"))
+
+    def test_https_transport_requires_an_executable_helper(self):
+        scratch = REPO_ROOT / ".work" / "tmp"
+        scratch.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=scratch) as raw:
+            root = Path(raw)
+            owned = root / "owned"
+            host = root / "host"
+            for directory in (owned, host):
+                (directory / "helpers").mkdir(parents=True)
+                git = directory / "git"
+                git.write_text('#!/bin/sh\nprintf "%s\\n" "${0%/*}/helpers"\n', encoding="utf-8")
+                git.chmod(0o755)
+            helper = host / "helpers" / "git-remote-https"
+            helper.touch()
+            with patch.dict("os.environ", {"PATH": str(host)}):
+                git = owned / "git"
+                env = webkit._git_environment(git)
+                with self.assertRaisesRegex(WebKitError, "HTTPS transport is unavailable"):
+                    webkit._https_helper(git, root, env)
+                helper.chmod(0o755)
+                self.assertEqual(webkit._https_helper(git, root, env), helper)
+
+    def test_https_helper_is_scoped_and_unverified_checkout_is_removed(self):
+        git_executable = shutil.which("git")
+        if git_executable is None:
+            self.skipTest("a host Git is required for the shallow fetch fixture")
+        git = Path(git_executable)
+        scratch = REPO_ROOT / ".work" / "tmp"
+        scratch.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=scratch) as raw:
+            root = Path(raw)
+            donor = root / "donor"
+            donor.mkdir()
+            env = webkit._git_environment(git)
+            git_command = webkit._git
+            git_command(git, donor, "init", "-q", "--object-format=sha1", env=env)
+            (donor / "fixture").write_text("locked source\n", encoding="utf-8")
+            git_command(git, donor, "add", "fixture", env=env)
+            git_command(git, donor, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                        "commit", "-qm", "source", env=env)
+            head = git_command(git, donor, "rev-parse", "HEAD", env=env)
+            wrong = "1" * 40
+            for revision in (head, wrong):
+                git_command(git, donor, "tag", f"autobuild-{revision}", env=env)
+            helper = root / "git-remote-https"
+            helper.touch()
+
+            def git_with_local_transport(executable: Path, cwd: Path, *args: str, env: dict[str, str]) -> str:
+                self.assertEqual(executable, git)
+                self.assertEqual(env["GIT_CONFIG_NOSYSTEM"], "1")
+                self.assertNotIn("GIT_CONFIG_COUNT", env)
+                if args[0] == "fetch":
+                    helper_link = Path(env["GIT_EXEC_PATH"]) / helper.name
+                    self.assertEqual(helper_link.readlink(), helper)
+                    self.assertEqual(env["GIT_ALLOW_PROTOCOL"], "https")
+                    return git_command(
+                        executable, cwd, *args[:3], donor.as_uri(), args[-1],
+                        env={**env, "GIT_ALLOW_PROTOCOL": "file"},
+                    )
+                self.assertNotIn("GIT_EXEC_PATH", env)
+                return git_command(executable, cwd, *args, env=env)
+
+            with (
+                patch.object(webkit, "owned_tool_bin", return_value=git.parent),
+                patch.object(webkit, "_https_helper", return_value=helper),
+                patch.object(webkit, "_git", side_effect=git_with_local_transport),
+                patch.dict("os.environ", {"GIT_CONFIG_COUNT": "1", "GIT_EXEC_PATH": str(root / "wrong-exec")}),
+            ):
+                for revision in (head, wrong):
+                    (root / "bootstrap.lock.json").write_text(
+                        json.dumps({"upstream": {"webkit_revision": revision}}), encoding="utf-8",
+                    )
+                    if revision == head:
+                        result = webkit.prepare_webkit(root, "x86_64-unknown-linux-musl")
+                        self.assertEqual((result / "fixture").read_text(encoding="utf-8"), "locked source\n")
+                        self.assertEqual(git_command(git, result, "rev-parse", "--is-shallow-repository", env=env), "true")
+                        self.assertFalse(list((result / ".git").glob("https-*")))
+                    else:
+                        with self.assertRaisesRegex(WebKitError, f"not pinned {wrong}"):
+                            webkit.prepare_webkit(root, "x86_64-unknown-linux-musl")
+            self.assertEqual([entry.name for entry in (root / ".work" / "src").iterdir()], [f"webkit-{head}"])
 
 
 class LinuxHeadersTest(unittest.TestCase):

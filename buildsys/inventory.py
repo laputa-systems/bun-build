@@ -104,6 +104,7 @@ CONTROLLED_TOOLS = (
     "rustc",
 )
 HOST_CONTRACT_TOOLS = (
+    {"name": "git-remote-https", "use": "HTTPS transport for the pinned WebKit source", "pin_state": "host-contract"},
     {"name": "python3", "use": "WebKit unified-source and JavaScriptCore generator scripts", "pin_state": "host-contract"},
     {"name": "ruby", "use": "WebKit offlineasm, bytecode, Air opcode and preference generators", "pin_state": "host-contract"},
     {"name": "perl", "use": "JavaScriptCore create_hash_table LUT generation", "pin_state": "host-contract"},
