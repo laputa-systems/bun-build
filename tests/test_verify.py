@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import tempfile
 import unittest
 import unittest.mock
@@ -8,7 +9,7 @@ from pathlib import Path
 
 from buildlib import hashing, release
 
-from buildsys import product, qualify, verify
+from buildsys import package, product, qualify, releaseflow, verify
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -23,6 +24,10 @@ class VerifyTest(unittest.TestCase):
 
     def fixture_root(self) -> Path:
         root = self.scratch()
+        for path in releaseflow.candidate_inputs(REPO_ROOT):
+            dest = root / path.relative_to(REPO_ROOT)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, dest)
         (root / "bootstrap.lock.json").write_text(json.dumps({
             "upstream": {
                 "revision": "eb788fcfeac80f6e701a25086672237775e02fe3",
@@ -52,10 +57,34 @@ exit 1
             target=triple,
             source_revision="eb788fcfeac80f6e701a25086672237775e02fe3",
             sources_lock_sha256=hashing.sha256_file(root / "sources.lock.json"),
-            extra={"archive": archive.name, "sha256": hashing.sha256_file(archive), "size": archive.stat().st_size},
+            extra={"archive": archive.name, "sha256": hashing.sha256_file(archive), "size": archive.stat().st_size, **releaseflow.provenance(root, triple)},
         )
         release.write_manifest(dist, manifest)
         return root
+
+    def test_packaged_provenance_binds_candidate_and_target_tools(self):
+        root = self.fixture_root()
+        triple = "aarch64-apple-darwin"
+        source = root / "source"
+        source.mkdir()
+        (source / "LICENSE.md").write_text("license", encoding="utf-8")
+        build = root / "build"
+        build.mkdir()
+        shutil.copyfile(root / "tree" / "bin" / "bun", build / "bun")
+        (build / "bun").chmod(0o755)
+        with unittest.mock.patch.object(package.bunbuild, "prepare_build", return_value={"language": {"source": source}, "build_dir": build}):
+            package.package(root, triple)
+        manifest_path = root / "dist" / triple / product.manifest_name("1.4.6-dev.eb788fcf", triple)
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(manifest["candidate_identity"], releaseflow.candidate_identity(root))
+        self.assertEqual(manifest["toolchain"]["owned_tools"]["gluon"]["asset"]["name"], "gluon-aarch64-apple-darwin.tar.xz")
+        self.assertNotIn(str(root), json.dumps(manifest))
+        with unittest.mock.patch.object(qualify, "qualify", return_value={"checks": []}):
+            verify.verify(root, triple)
+        patch = root / "patches" / "bun" / "controlled-ninja.patch"
+        patch.write_bytes(patch.read_bytes() + b"changed")
+        with self.assertRaisesRegex(verify.VerifyError, "candidate_identity"):
+            verify.verify(root, triple)
 
     def test_verify_qualifies_the_extracted_executable(self):
         root = self.fixture_root()

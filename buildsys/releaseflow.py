@@ -5,15 +5,16 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import subprocess
 from pathlib import Path
 
-from buildlib import hashing, release
+from buildlib import hashing, locks, release, tools
 
-from buildsys import product
+from buildsys import fetch, product
 
 CANDIDATE_FILES = ("sources.lock.json", "bootstrap.lock.json", ".github/tools.lock.json", "uv.lock", "bootstrap/python.lock")
 CANDIDATE_TREES = ("patches",)
-SHARED_MANIFEST_FIELDS = ("product", "version", "source_revision", "sources_lock_sha256")
+SHARED_MANIFEST_FIELDS = ("product", "version", "source_revision", "sources_lock_sha256", "candidate_identity", "build_repository_revision", "patches")
 
 
 class ReleaseFlowError(Exception):
@@ -35,6 +36,60 @@ def candidate_identity(root: Path) -> str:
     for path in candidate_inputs(root):
         digest.update(f"{path.relative_to(root).as_posix()}\0{hashing.sha256_file(path)}\n".encode())
     return digest.hexdigest()
+
+
+def provenance(root: Path, triple: str) -> dict[str, release.JSONInput]:
+    result = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, text=True, capture_output=True, check=False)
+    revision = result.stdout.strip()
+    if result.returncode != 0 or len(revision) != 40:
+        raise ReleaseFlowError("cannot determine build repository revision")
+    try:
+        source_lock = locks.load_sources(root / "sources.lock.json")
+        tool_lock = tools.load_lock(root / ".github" / "tools.lock.json")
+        owned_tools: dict[str, release.JSONInput] = {}
+        for name, entry in sorted(tool_lock.entries.items()):
+            asset = entry.asset_for(triple)
+            owned_tools[name] = {
+                "repository": entry.repository, "tag": entry.tag, "product": entry.product,
+                "version": entry.version,
+                "asset": {"name": asset.name, "sha256": asset.sha256, "size": asset.size},
+            }
+    except (locks.LockError, tools.ToolError) as error:
+        raise ReleaseFlowError(str(error)) from error
+    inputs: list[release.JSONInput] = [
+        {"name": item.name, "version": item.version, "sha256": item.sha256,
+         "size": item.size, "target": item.target, "role": item.role, "url": item.url}
+        for item in fetch.applicable_inputs(source_lock.inputs, triple)
+    ]
+    patches: dict[str, release.JSONInput] = {
+        path.relative_to(root).as_posix(): hashing.sha256_file(path)
+        for path in candidate_inputs(root) if path.is_relative_to(root / "patches")
+    }
+    try:
+        facts = product.upstream_facts(root)
+    except product.ProductError as error:
+        raise ReleaseFlowError(str(error)) from error
+    return {
+        "upstream_revision": facts["revision"],
+        "webkit_revision": facts["webkit_revision"],
+        "candidate_identity": candidate_identity(root),
+        "build_repository_revision": revision,
+        "patches": patches,
+        "toolchain": {"owned_tools": owned_tools, "inputs": inputs},
+    }
+
+
+def check_provenance(root: Path, triple: str, manifest: dict[str, object]) -> None:
+    expected_fields = provenance(root, triple)
+    facts = product.upstream_facts(root)
+    expected_fields.update({
+        "product": product.PRODUCT, "version": facts["version"],
+        "source_revision": facts["revision"],
+        "sources_lock_sha256": hashing.sha256_file(root / "sources.lock.json"),
+    })
+    for field, expected in expected_fields.items():
+        if manifest.get(field) != expected:
+            raise ReleaseFlowError(f"{triple} manifest does not match checkout {field}")
 
 
 def check_release_ref(event: str, ref: str, default_branch: str) -> None:
@@ -98,16 +153,20 @@ def assemble(root: Path, triples: list[str]) -> Path:
         shutil.copyfile(manifest_path, destination / manifest_path.name)
         manifests[triple] = manifest
     check_shared_identity(manifests)
+    for triple, manifest in manifests.items():
+        check_provenance(root, triple, manifest)
     release.write_sha256sums(destination)
-    check_release(destination, triples)
+    check_release(root, destination, triples)
     return destination
 
 
-def check_release(directory: Path, triples: list[str]) -> dict[str, dict[str, object]]:
+def check_release(root: Path, directory: Path, triples: list[str]) -> dict[str, dict[str, object]]:
     try:
         release.verify_sha256sums(directory)
     except release.ReleaseError as error:
         raise ReleaseFlowError(str(error)) from error
     manifests = {triple: check_archive(directory, triple)[2] for triple in triples}
     check_shared_identity(manifests)
+    for triple, manifest in manifests.items():
+        check_provenance(root, triple, manifest)
     return manifests

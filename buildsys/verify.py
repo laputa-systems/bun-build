@@ -34,7 +34,7 @@ def verify(root: Path, triple: str, dist: Path | None = None) -> dict[str, objec
     directory = root / "dist" / triple if dist is None else dist
     try:
         if (directory / release.CHECKSUMS_NAME).exists():
-            releaseflow.check_release(directory, [triple])
+            releaseflow.check_release(root, directory, [triple])
         archive, _, manifest = releaseflow.check_archive(directory, triple)
     except releaseflow.ReleaseFlowError as error:
         raise VerifyError(str(error)) from error
@@ -44,6 +44,10 @@ def verify(root: Path, triple: str, dist: Path | None = None) -> dict[str, objec
         raise VerifyError("package manifest does not name the pinned upstream Bun revision")
     if manifest.get("sources_lock_sha256") != hashing.sha256_file(root / "sources.lock.json"):
         raise VerifyError("package manifest does not name this checkout's sources.lock.json")
+    try:
+        releaseflow.check_provenance(root, triple, manifest)
+    except releaseflow.ReleaseFlowError as error:
+        raise VerifyError(str(error)) from error
     archive_sha256 = hashing.sha256_file(archive)
 
     verification_root = root / ".work" / "verify" / triple
