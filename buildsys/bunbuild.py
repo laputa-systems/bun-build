@@ -318,22 +318,13 @@ def offline_wrap(argv: list[str], triple: str) -> list[str]:
     return [unshare, "-Urn", *argv]
 
 
-def configure(root: Path, triple: str, cache: CacheMode = CacheMode.OFF) -> dict[str, object]:
-    prepared = prepare_build(root, triple, cache)
-    language = prepared["language"]
-    assert isinstance(language, dict)
-    source = language["source"]
-    bun = language["bootstrap_bun"]
-    assert isinstance(source, Path) and isinstance(bun, Path)
+def _driver_args(bun: Path, triple: str, build_dir: Path, cache_dir: Path) -> list[str]:
     target = target_config(triple)
-    build_dir = prepared["build_dir"]
-    cache_dir = prepared["cache_dir"]
-    assert isinstance(build_dir, Path) and isinstance(cache_dir, Path)
     args = [
         str(bun),
         "scripts/build.ts",
         "--profile=release-local",
-        "--configure-only",
+        "--canary=off",
         f"--os={target['os']}",
         f"--arch={target['arch']}",
         "--webkit=local",
@@ -344,6 +335,20 @@ def configure(root: Path, triple: str, cache: CacheMode = CacheMode.OFF) -> dict
         args.append(f"--abi={target['abi']}")
     if triple.endswith("apple-darwin"):
         args.append(f"--osxDeploymentTarget={toolchain.MACOS_DEPLOYMENT_TARGET}")
+    return args
+
+
+def configure(root: Path, triple: str, cache: CacheMode = CacheMode.OFF) -> dict[str, object]:
+    prepared = prepare_build(root, triple, cache)
+    language = prepared["language"]
+    assert isinstance(language, dict)
+    source = language["source"]
+    bun = language["bootstrap_bun"]
+    assert isinstance(source, Path) and isinstance(bun, Path)
+    build_dir = prepared["build_dir"]
+    cache_dir = prepared["cache_dir"]
+    assert isinstance(build_dir, Path) and isinstance(cache_dir, Path)
+    args = [*_driver_args(bun, triple, build_dir, cache_dir), "--configure-only"]
     env = build_environment(prepared, triple, root)
     result = _run_logged(offline_wrap(args, triple), cwd=source, env=env, log=build_dir / "configure.log")
     ninja_file = build_dir / "build.ninja"
@@ -414,20 +419,7 @@ def build(root: Path, triple: str, jobs: int, cache: CacheMode = CacheMode.OFF) 
     build_dir = prepared["build_dir"]
     cache_dir = prepared["cache_dir"]
     assert isinstance(source, Path) and isinstance(bun, Path) and isinstance(build_dir, Path) and isinstance(cache_dir, Path)
-    target = target_config(triple)
-    args = [
-        str(bun),
-        "scripts/build.ts",
-        "--profile=release-local",
-        f"--os={target['os']}",
-        f"--arch={target['arch']}",
-        "--webkit=local",
-        f"--buildDir={build_dir}",
-        f"--cacheDir={cache_dir}",
-        f"-j{jobs}",
-    ]
-    if "abi" in target:
-        args.append(f"--abi={target['abi']}")
+    args = [*_driver_args(bun, triple, build_dir, cache_dir), f"-j{jobs}"]
     env = configured["env"]
     assert isinstance(env, dict)
     kache = prepared["kache"]

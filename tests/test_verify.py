@@ -75,10 +75,12 @@ exit 1
         prepared = {"language": {"source": source, "bootstrap_bun": build / "bootstrap"}, "build_dir": build, "cache_dir": root / "cache", "kache": None}
         with (
             unittest.mock.patch.object(bunbuild, "configure", return_value={"prepared": prepared, "env": {}}),
-            unittest.mock.patch.object(bunbuild, "_run_logged"),
+            unittest.mock.patch.object(bunbuild, "_run_logged") as invoke,
             unittest.mock.patch.object(package.bunbuild, "prepare_build", return_value=prepared),
         ):
             bunbuild.build(root, triple, 2)
+            self.assertIn("--osxDeploymentTarget=13.0", invoke.call_args.args[0])
+            self.assertIn("--canary=off", invoke.call_args.args[0])
             package.package(root, triple)
         manifest_path = root / "dist" / triple / product.manifest_name("1.4.6-dev.eb788fcf", triple)
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
