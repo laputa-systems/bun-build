@@ -251,7 +251,10 @@ def build_environment(prepared: dict[str, object], triple: str, root: Path) -> d
     rust = language["rust"]
     bun = language["bootstrap_bun"]
     cargo_home = language["cargo_home"]
+    source = language["source"]
+    webkit_source = prepared["webkit"]
     assert isinstance(rust, Path) and isinstance(bun, Path) and isinstance(cargo_home, Path)
+    assert isinstance(source, Path) and isinstance(webkit_source, Path)
     env = dict(os.environ)
     controlled_path = [
         str(bun.parent),
@@ -269,21 +272,44 @@ def build_environment(prepared: dict[str, object], triple: str, root: Path) -> d
         "BUN_BUILD_NINJA": str(gluon_bin / "ninja"),
         "BUN_BUILD_CCACHE": "off",
         "GIT_SHA": upstream_revision(root),
-        "BUN_WEBKIT_PATH": str(prepared["webkit"]),
+        "BUN_WEBKIT_PATH": str(webkit_source),
         "BUN_BUILD_CACHE_DIR": str(prepared["cache_dir"]),
         "BUN_INSTALL_CACHE_DIR": str(language["bun_install_cache"]),
         "CARGO_HOME": str(cargo_home),
         "CARGO_NET_OFFLINE": "true",
         "RUSTUP_HOME": str(cache_dir / "rustup-home"),
         "RUSTUP_TOOLCHAIN": "none",
+        "SOURCE_DATE_EPOCH": "0",
     })
+    remaps = {
+        root: "/build/bun-build",
+        source: ".",
+        webkit_source: "WebKit",
+        cache_dir: "cache",
+        cargo_home: "cargo",
+        llvm_bin.parent: "llvm",
+        rust: "rust",
+    }
     if prepared["sysroot"] is not None:
-        env["LINUX_MUSL_SYSROOT"] = str(prepared["sysroot"])
+        sysroot = prepared["sysroot"]
+        assert isinstance(sysroot, Path)
+        env["LINUX_MUSL_SYSROOT"] = str(sysroot)
+        remaps[sysroot] = "sysroot"
     if triple.endswith("apple-darwin"):
-        env["SDKROOT"] = toolchain.darwin_sdk()
+        sdk = Path(toolchain.darwin_sdk())
+        env["SDKROOT"] = str(sdk)
         env["MACOSX_DEPLOYMENT_TARGET"] = toolchain.MACOS_DEPLOYMENT_TARGET
+        remaps[sdk] = "sdk"
+        remaps[sdk.resolve()] = "sdk"
     if prepared.get("icu") is not None:
-        env["BUN_ICU_ROOT"] = str(prepared["icu"])
+        icu = prepared["icu"]
+        assert isinstance(icu, Path)
+        env["BUN_ICU_ROOT"] = str(icu)
+        remaps[icu] = "icu"
+    # rustc applies the last matching prefix, so specific roots follow their parents.
+    env["BUN_BUILD_PATH_REMAPS"] = json.dumps([
+        f"{path}={mapping}" for path, mapping in sorted(remaps.items(), key=lambda item: len(str(item[0])))
+    ])
     kache = prepared["kache"]
     if kache is not None:
         assert isinstance(kache, Path)
@@ -306,6 +332,8 @@ def kache_environment(root: Path, triple: str, kache: Path) -> dict[str, str]:
         "KACHE_RUNTIME_DIR": str(runtime),
         "KACHE_CONFIG": str(config),
         "KACHE_HOST_CONFIG": str(config),
+        "KACHE_CC_PATH_NORMALIZE": "0",
+        "KACHE_RUSTC_PATH_NORMALIZE": "0",
     }
 
 

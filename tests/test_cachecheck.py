@@ -96,6 +96,52 @@ class CacheModeTest(unittest.TestCase):
             self.assertTrue(runtime.is_dir())
             self.assertLess(len(str(runtime.relative_to(root))), 20)
 
+    def test_release_compiler_remaps_and_timestamps_match_between_cache_modes(self):
+        scratch = Path(__file__).resolve().parents[1] / ".work" / "tmp"
+        scratch.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=scratch) as raw:
+            root = Path(raw)
+            (root / "bootstrap.lock.json").write_text(
+                json.dumps({"upstream": {"revision": "a" * 40}}), encoding="utf-8",
+            )
+            work = root / ".work"
+            source = work / "src" / "bun-source"
+            webkit = work / "src" / "webkit-source"
+            llvm = work / "tools" / "llvm"
+            sysroot = work / "sysroot"
+            cargo_home = work / "cargo"
+            prepared = {
+                "language": {
+                    "source": source,
+                    "rust": work / "rust",
+                    "bootstrap_bun": work / "bin" / "bun",
+                    "cargo_home": cargo_home,
+                    "bun_install_cache": work / "bun-install-cache",
+                },
+                "cache_dir": work / "cache",
+                "llvm_bin": llvm / "bin",
+                "gluon_bin": work / "bin",
+                "cmake_bin": work / "bin",
+                "git_bin": work / "bin",
+                "webkit": webkit,
+                "sysroot": sysroot,
+                "icu": work / "icu",
+            }
+            direct = bunbuild.build_environment({**prepared, "kache": None}, TRIPLE, root)
+            cached = bunbuild.build_environment({**prepared, "kache": work / "bin" / "kache"}, TRIPLE, root)
+            self.assertEqual(direct["BUN_BUILD_PATH_REMAPS"], cached["BUN_BUILD_PATH_REMAPS"])
+            self.assertEqual(direct["SOURCE_DATE_EPOCH"], "0")
+            self.assertEqual(cached["SOURCE_DATE_EPOCH"], "0")
+            self.assertEqual(cached["KACHE_CC_PATH_NORMALIZE"], "0")
+            self.assertEqual(cached["KACHE_RUSTC_PATH_NORMALIZE"], "0")
+            remaps = json.loads(direct["BUN_BUILD_PATH_REMAPS"])
+            self.assertEqual(remaps[0], f"{root}=/build/bun-build")
+            for expected in (
+                f"{source}=.", f"{webkit}=WebKit", f"{cargo_home}=cargo", f"{llvm}=llvm",
+                f"{sysroot}=sysroot", f"{work / 'icu'}=icu",
+            ):
+                self.assertIn(expected, remaps[1:])
+
 
 if __name__ == "__main__":
     unittest.main()

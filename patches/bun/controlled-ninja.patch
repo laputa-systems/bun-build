@@ -159,3 +159,109 @@
      ))]
      keep_symbols!(
          posix_platform_specific_v8_apis::_ZN2v85Array3NewENS_5LocalINS_7ContextEEEmSt8functionIFNS_10MaybeLocalINS_5ValueEEEvEE,
+--- a/scripts/build/flags.ts
++++ b/scripts/build/flags.ts
+@@ -18,6 +18,17 @@
+ import { loadFeatures } from "./trim/features.ts";
+ import { ucrtServicingLibDir } from "./winsysroot.ts";
+
++const configuredPathRemaps = process.env.BUN_BUILD_PATH_REMAPS;
++const controlledPathRemaps: readonly string[] | undefined =
++  configuredPathRemaps === undefined ? undefined : JSON.parse(configuredPathRemaps);
++
++export const controlledRustPathRemapFlags = controlledPathRemaps?.map(map => `--remap-path-prefix=${map}`);
++
++export function rustPathRemapFlags(cfg: Config): readonly string[] {
++  return controlledRustPathRemapFlags ??
++    (cfg.ci ? [`--remap-path-prefix=${cfg.cwd}=.`, `--remap-path-prefix=${cfg.vendorDir}=vendor`] : []);
++}
++
+ function usesSafeStack(c: Pick<Config, "hardened" | "x64" | "abi" | "asan">): boolean {
+   return c.hardened && c.x64 && c.abi === "gnu" && !c.asan;
+ }
+@@ -684,15 +695,15 @@
+     desc: "IR PGO: optimize with profile data",
+   },
+
+-  // ─── Path remapping (CI reproducibility) ───
++  // ─── Path remapping ───
+   {
+-    flag: c => [
++    flag: c => controlledPathRemaps?.map(map => quote(`-ffile-prefix-map=${map}`, false)) ?? [
+       `-ffile-prefix-map=${c.cwd}=.`,
+       `-ffile-prefix-map=${c.vendorDir}=vendor`,
+       `-ffile-prefix-map=${c.cacheDir}=cache`,
+     ],
+-    when: c => c.unix && c.ci,
+-    desc: "Remap source paths in debug info (reproducible builds)",
++    when: c => c.unix && (c.ci || controlledPathRemaps !== undefined),
++    desc: "Remap build paths in source location strings and debug info",
+   },
+ ];
+
+--- a/scripts/build/rust.ts
++++ b/scripts/build/rust.ts
+@@ -38,7 +38,7 @@
+ import { basename, dirname, join, relative, resolve, sep } from "node:path";
+ import type { Abi, Arch, Config, OS } from "./config.ts";
+ import { assert } from "./error.ts";
+-import { computeCpuTargetFlags, rustLtoInLink, usesIcuOfLinuxSystem } from "./flags.ts";
++import { computeCpuTargetFlags, rustLtoInLink, rustPathRemapFlags, usesIcuOfLinuxSystem } from "./flags.ts";
+ import type { Ninja } from "./ninja.ts";
+ import { envify } from "./rust/cargo-env.ts";
+ import { emitGeneratedInputsCheck, emitRustPlan, emitRustUnits, registerRustUnitRules } from "./rust/emit.ts";
+@@ -501,11 +501,7 @@
+   // panic locations and the DWARF compilation-dir from every workspace
+   // crate and vendored Rust dep (lol-html) embed the absolute checkout
+   // path into the release binary (`strings bun | grep $PWD` shows them).
+-  // Gated on `cfg.ci` to match the flags.ts entry.
+-  if (cfg.ci) {
+-    rustflags.push(`--remap-path-prefix=${cfg.cwd}=.`);
+-    rustflags.push(`--remap-path-prefix=${cfg.vendorDir}=vendor`);
+-  }
++  rustflags.push(...rustPathRemapFlags(cfg));
+   // IR PGO, Rust half — mirrors the C++ `-fprofile-generate`/`-fprofile-use`
+   // (flags.ts) so the Rust ~half of bun's `.text` participates too (a port-era
+   // `bun` is mostly Rust now; instrumenting only C++ would leave most of the
+--- a/scripts/build/source.ts
++++ b/scripts/build/source.ts
+@@ -22,7 +22,7 @@
+ import type { Config } from "./config.ts";
+ import { assert } from "./error.ts";
+ import { computeSourceIdentity, fetchCliPath } from "./fetch-cli.ts";
+-import { computeDepFlags, computeTargetLinkFlags } from "./flags.ts";
++import { computeDepFlags, computeTargetLinkFlags, rustPathRemapFlags } from "./flags.ts";
+ import { writeIfChanged } from "./fs.ts";
+ import type { Ninja } from "./ninja.ts";
+ import { quote, quoteArgs } from "./shell.ts";
+@@ -1091,10 +1091,7 @@
+   // so vendored Rust deps built here (lol-html) don't embed the absolute
+   // checkout path in `file!()`/panic locations/debuginfo either.
+   const rustflags: string[] = [...(spec.rustflags ?? [])];
+-  if (cfg.ci) {
+-    rustflags.push(`--remap-path-prefix=${cfg.cwd}=.`);
+-    rustflags.push(`--remap-path-prefix=${cfg.vendorDir}=vendor`);
+-  }
++  rustflags.push(...rustPathRemapFlags(cfg));
+
+   if (rustflags.length > 0) {
+     // The \x1f encoding is deliberate — see cargo's docs on CARGO_ENCODED_RUSTFLAGS.
+--- a/scripts/build/rust/units.ts
++++ b/scripts/build/rust/units.ts
+@@ -23,6 +23,7 @@
+ import { dirname, isAbsolute, join, relative } from "node:path";
+ import type { Config } from "../config.ts";
+ import { assert } from "../error.ts";
++import { controlledRustPathRemapFlags } from "../flags.ts";
+ import { dylibPathVar, envify } from "./cargo-env.ts";
+ import type { ManifestLints, MetadataPackage, RustPlan, RustcTargetInfo, UnitGraphUnit } from "./plan.ts";
+
+@@ -533,7 +534,7 @@
+   // RUSTFLAGS position: after everything cargo generates, before build-script cfgs (run.ts appends those).
+   // The plan's rustflags (rust.ts's list): appended to every *target* unit, and handed to build scripts as
+   // CARGO_ENCODED_RUSTFLAGS.
+-  if (!isHost) args.push(...plan.plannedWith.rustflags);
++  args.push(...(isHost ? (controlledRustPathRemapFlags ?? []) : plan.plannedWith.rustflags));
+   if (!isHost && cfg.fuzzilli && /^bun_(aot|sema)(_|$)/.test(unit.crateName)) {
+     args.push(
+       "-Cpasses=sancov-module",
