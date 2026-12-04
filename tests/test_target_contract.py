@@ -144,6 +144,7 @@ class TargetContractTest(unittest.TestCase):
         ):
             env = bunbuild.build_environment(prepared, "aarch64-apple-darwin", Path("/root"))
         self.assertEqual(env["SDKROOT"], "/sdk")
+        self.assertEqual(env["BUN_BUILD_SEPARATE_DSYM"], "off")
         self.assertEqual(env["MACOSX_DEPLOYMENT_TARGET"], "13.0")
 
 

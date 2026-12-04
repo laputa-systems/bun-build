@@ -45,6 +45,8 @@ sealed test. Cases that build or run Bun:
 | `target-contract` | Linux executables use the target architecture, have a non-executable stack, and carry no interpreter or shared-library dependencies. Darwin executables are arm64 PIEs with the configured deployment target and system libraries. Every target rejects embedded search paths. |
 | `workflow-contract` | Unchanged candidates deduplicate, changed inputs requalify, failed candidates are kept, only default-branch dispatches release, and assembled bytes are the built bytes. |
 
+The Darwin release archive contains the stripped executable and license. Its build omits the separate dSYM debug bundle.
+
 The fully static Linux build supports built-in modules. Loading shared libraries through Bun FFI or native Node addons is unsupported on Linux. Darwin qualification exercises both interfaces.
 
 `verify` extracts the packaged archive and runs the same qualification suite on

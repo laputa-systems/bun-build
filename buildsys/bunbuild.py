@@ -297,6 +297,7 @@ def build_environment(prepared: dict[str, object], triple: str, root: Path) -> d
         remaps[sysroot] = "sysroot"
     if triple.endswith("apple-darwin"):
         sdk = Path(toolchain.darwin_sdk())
+        env["BUN_BUILD_SEPARATE_DSYM"] = "off"
         env["SDKROOT"] = str(sdk)
         env["MACOSX_DEPLOYMENT_TARGET"] = toolchain.MACOS_DEPLOYMENT_TARGET
         remaps[sdk] = "sdk"

@@ -338,3 +338,29 @@
 +      }
        process.exit(ninja.status ?? 1);
      }
+--- a/scripts/build/tools.ts
++++ b/scripts/build/tools.ts
+@@ -647,10 +647,8 @@
+   // dsymutil: required on darwin; optional elsewhere (needed only when
+   // cross-compiling a darwin release from a non-darwin host).
+   let dsymutil: string | undefined;
+-  if (os === "darwin") {
+-    dsymutil = findLlvmTool("dsymutil", paths, os, { checkVersion: false, required: true })?.path;
+-  } else if (os !== "windows") {
+-    dsymutil = findLlvmTool("dsymutil", paths, os, { checkVersion: false, required: false })?.path;
++  if (os !== "windows" && process.env.BUN_BUILD_SEPARATE_DSYM !== "off") {
++    dsymutil = findLlvmTool("dsymutil", paths, os, { checkVersion: false, required: os === "darwin" })?.path;
+   }
+
+   // rc: windows targets only (the final link embeds windows-app-info.res).
+--- a/scripts/build/bun.ts
++++ b/scripts/build/bun.ts
+@@ -594,7 +594,7 @@
+     // bundle. dsymutil reads DWARF from bun-profile, writes
+     // bun-profile.dSYM. The input exe is never stripped in-place (strip
+     // writes a new file via -o), so the read is safe.
+-    if (cfg.darwin) dsym = emitDsymutil(n, cfg, exe, exeName, strippedExe);
++    if (cfg.darwin && cfg.dsymutil !== undefined) dsym = emitDsymutil(n, cfg, exe, exeName, strippedExe);
+   }
+
+   // `bun` phony — only when strip didn't produce a literal file named
