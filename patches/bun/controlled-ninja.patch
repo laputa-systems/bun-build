@@ -306,3 +306,35 @@
  }
 
  /** A second, anonymous version script: the names in it are exported without a version. */
+--- a/scripts/build.ts
++++ b/scripts/build.ts
+@@ -93,5 +93,9 @@
+     }
+     const tool = spawnSync(ninjaIfPresent(cfg), ["-C", cfg.buildDir, "-t", ...args.ninjaTool], { stdio: "inherit" });
+     if (tool.error) throw new BuildError(`Failed to run ninja`, { cause: tool.error });
++    if (tool.signal) {
++      process.kill(process.pid, tool.signal);
++      return;
++    }
+     process.exit(tool.status ?? 1);
+   }
+@@ -154,5 +158,9 @@
+     if (args.configureOnly) return;
+     const ninja = spawnSync(result.ninja, ninjaArgv(result.cfg), { stdio: "inherit" });
+     if (ninja.error) throw new BuildError("Failed to run ninja", { cause: ninja.error });
++    if (ninja.signal) {
++      process.kill(process.pid, ninja.signal);
++      return;
++    }
+     process.exit(ninja.status ?? 1);
+   }
+@@ -276,5 +284,9 @@
+         if (ninja.stdout) process.stderr.write(ninja.stdout);
+         if (ninja.stderr) process.stderr.write(ninja.stderr);
+       }
++      if (ninja.signal) {
++        process.kill(process.pid, ninja.signal);
++        return;
++      }
+       process.exit(ninja.status ?? 1);
+     }

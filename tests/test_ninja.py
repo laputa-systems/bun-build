@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import subprocess
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -24,6 +26,20 @@ def scratch(test: unittest.TestCase) -> Path:
 
 def run_ninja(executable: Path, cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([str(executable), *args], cwd=cwd, text=True, capture_output=True, check=False)
+
+
+def run_isolated(argv: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    process = subprocess.Popen(argv, cwd=cwd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    try:
+        stdout, stderr = process.communicate(timeout=15)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.communicate()
+        raise
+    return subprocess.CompletedProcess(argv, process.returncode, stdout, stderr)
 
 
 def command_lines(stdout: str) -> list[str]:
@@ -108,7 +124,7 @@ def write_incremental_fixture(directory: Path) -> None:
         "    p('object.d').write_text('object: ' + ' '.join(inputs) + '\\n')\n"
         "elif action == 'finish':\n"
         "    if not p('permit').exists(): sys.exit(1)\n"
-        "    p('result').write_text(p('object').read_text())\n",
+        "    p('result').write_text(p('object').read_text() + ('|' + sys.argv[2] if len(sys.argv) > 2 else ''))\n",
         encoding="utf-8",
     )
     for name, value in (("generator.in", "generated\n"), ("header.h", "header"), ("source.cc", "source")):
@@ -123,7 +139,8 @@ class NinjaParityTest(unittest.TestCase):
         except shared_targets.UnsupportedTargetError as error:
             raise unittest.SkipTest(str(error)) from error
         cls.gluon = toolchain.owned_tool_bin(REPO_ROOT, "gluon", cls.triple) / "ninja"
-        cls.oracle = toolchain.prepare_ninja(REPO_ROOT, cls.triple, toolchain._input_paths(REPO_ROOT, cls.triple))
+        cls.inputs = toolchain._input_paths(REPO_ROOT, cls.triple)
+        cls.oracle = toolchain.prepare_ninja(REPO_ROOT, cls.triple, cls.inputs)
 
     def assert_validation_parity(self, oracle_dir: Path, gluon_dir: Path) -> None:
         first_oracle = run_ninja(self.oracle, oracle_dir, "artifact")
@@ -262,6 +279,13 @@ class NinjaParityTest(unittest.TestCase):
             restored = build()
             self.assertEqual(restored.returncode, 0, restored.stdout + restored.stderr)
             self.assertEqual((directory / "trace").read_text().splitlines()[-2:], ["compile", "finish"])
+            manifest = directory / "build.ninja"
+            manifest.write_text(manifest.read_text().replace("python3 edge.py finish", "python3 edge.py finish configured"))
+            configured = build()
+            self.assertEqual(configured.returncode, 0, configured.stdout + configured.stderr)
+            self.assertEqual((directory / "trace").read_text().splitlines()[-1], "finish")
+            self.assertEqual((directory / "result").read_text(), "generated|changed|source|configured")
+            self.assertIn("no work to do", build().stdout)
             observations.append((
                 [result.returncode for result in runs],
                 (directory / "trace").read_text(),
@@ -269,6 +293,150 @@ class NinjaParityTest(unittest.TestCase):
                 [[line for line in command_lines(result.stdout) if line.startswith("python3 edge.py ")] for result in runs],
             ))
         self.assertEqual(observations[0], observations[1])
+
+    def test_rust_multi_output_and_absolute_alias_match_oracle(self):
+        root = scratch(self)
+        observations = []
+        for name, executable in (("oracle", self.oracle), ("gluon", self.gluon)):
+            directory = root / name
+            directory.mkdir()
+            alias = directory / "libfixture.rlib"
+            (directory / "build.ninja").write_text(
+                "rule rustc\n"
+                "  command = printf rlib > libfixture.rlib && printf rmeta > libfixture.rmeta && printf x >> trace\n"
+                "rule use\n"
+                "  command = cat libfixture.rmeta > result\n"
+                "build libfixture.rlib libfixture.rmeta: rustc | unit.json\n"
+                "  early_output_prefix = @ninja-early-output@\n"
+                "build result: use libfixture.rmeta\n"
+                f"build {alias}: phony libfixture.rlib\n"
+                "default result\n",
+                encoding="utf-8",
+            )
+            (directory / "unit.json").write_text("{}", encoding="utf-8")
+            first = run_ninja(executable, directory, "-j4", "result", str(alias))
+            self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+            self.assertEqual((directory / "result").read_text(), "rmeta")
+            self.assertEqual((directory / "libfixture.rlib").read_text(), "rlib")
+            self.assertIn("no work to do", run_ninja(executable, directory, "result", str(alias)).stdout)
+            (directory / "libfixture.rmeta").unlink()
+            rebuilt = run_ninja(executable, directory, "result", str(alias))
+            self.assertEqual(rebuilt.returncode, 0, rebuilt.stdout + rebuilt.stderr)
+            self.assertEqual((directory / "trace").read_text(), "xx")
+            observations.append((first.returncode, rebuilt.returncode, (directory / "result").read_bytes()))
+        self.assertEqual(observations[0], observations[1])
+
+    def test_depth_one_pool_serializes_independent_jobs(self):
+        root = scratch(self)
+        for name, executable in (("oracle", self.oracle), ("gluon", self.gluon)):
+            directory = root / name
+            directory.mkdir()
+            os.mkfifo(directory / "started")
+            os.mkfifo(directory / "release")
+            (directory / "build.ninja").write_text(
+                "pool single\n"
+                "  depth = 1\n"
+                "rule first\n"
+                "  command = printf 'x\\n' > started && read x < release && printf done > first\n"
+                "  pool = single\n"
+                "rule second\n"
+                "  command = test -f first && printf done > second\n"
+                "  pool = single\n"
+                "rule release\n"
+                "  command = read x < started && printf 'x\\n' > release && printf done > released\n"
+                "build first: first\n"
+                "build second: second\n"
+                "build released: release\n"
+                "default first second released\n",
+                encoding="utf-8",
+            )
+            result = run_isolated([str(executable), "-j3"], directory)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual((directory / "second").read_text(), "done")
+
+    def test_interrupted_build_resumes_like_oracle(self):
+        root = scratch(self)
+        observations = []
+        for name, executable in (("oracle", self.oracle), ("gluon", self.gluon)):
+            directory = root / name
+            directory.mkdir()
+            (directory / "build.ninja").write_text(
+                "rule interrupted\n"
+                "  command = exec python3 interrupt.py\n"
+                "build result: interrupted\n"
+                "default result\n",
+                encoding="utf-8",
+            )
+            (directory / "interrupt.py").write_text(
+                "import os, pathlib, signal\n"
+                "marker = pathlib.Path('started')\n"
+                "if not marker.exists():\n"
+                "    marker.write_text('started')\n"
+                "    os.kill(os.getppid(), signal.SIGINT)\n"
+                "    signal.pause()\n"
+                "pathlib.Path('result').write_text('complete')\n",
+                encoding="utf-8",
+            )
+            interrupted = run_isolated([str(executable)], directory)
+            self.assertNotEqual(interrupted.returncode, 0, interrupted.stdout + interrupted.stderr)
+            self.assertFalse((directory / "result").exists())
+            resumed = run_ninja(executable, directory)
+            self.assertEqual(resumed.returncode, 0, resumed.stdout + resumed.stderr)
+            self.assertEqual((directory / "result").read_text(), "complete")
+            self.assertIn("no work to do", run_ninja(executable, directory).stdout)
+            shell_status = interrupted.returncode if interrupted.returncode >= 0 else 128 - interrupted.returncode
+            observations.append((shell_status, resumed.returncode, (directory / "result").read_bytes()))
+        self.assertEqual(observations[0], observations[1])
+
+    def test_bun_driver_propagates_executor_and_process_group_interrupts(self):
+        root = scratch(self)
+        source_dir = root / "source"
+        (source_dir / "scripts").mkdir(parents=True)
+        with tarfile.open(self.inputs["bun"], "r:gz") as archive:
+            source_member = next(member for member in archive if len(Path(member.name).parts) == 3 and member.name.endswith("/scripts/build.ts"))
+            source = archive.extractfile(source_member)
+            assert source is not None
+            with source:
+                (source_dir / "scripts" / "build.ts").write_bytes(source.read())
+        patch = (REPO_ROOT / "patches" / "bun" / "controlled-ninja.patch").read_text()
+        driver_patch = "--- a/scripts/build.ts\n" + patch.split("--- a/scripts/build.ts\n", 1)[1]
+        applied = subprocess.run(["patch", "-p1"], cwd=source_dir, input=driver_patch, text=True, capture_output=True, check=False)
+        self.assertEqual(applied.returncode, 0, applied.stdout + applied.stderr)
+        driver_source = (source_dir / "scripts" / "build.ts").read_text()
+        branch = "if (ninja.status !== 0) {" + driver_source.split("    if (ninja.status !== 0) {", 1)[1].split("\n\n    if (args.timings)", 1)[0]
+        bun = toolchain.prepare_bootstrap_bun(REPO_ROOT, self.triple, self.inputs)
+        for mode in ("executor", "group"):
+            for name, executable in (("oracle", self.oracle), ("gluon", self.gluon)):
+                directory = root / f"{mode}-{name}"
+                directory.mkdir()
+                (directory / "build.ninja").write_text(
+                    "rule interrupted\n  command = exec python3 interrupt.py\nbuild result: interrupted\ndefault result\n"
+                )
+                send_signal = "os.kill(os.getppid(), signal.SIGINT)" if mode == "executor" else "os.killpg(os.getpgrp(), signal.SIGINT)"
+                (directory / "interrupt.py").write_text(
+                    "import os, pathlib, signal\n"
+                    "marker = pathlib.Path('started')\n"
+                    "if not marker.exists():\n"
+                    "    marker.write_text('started')\n"
+                    f"    {send_signal}\n"
+                    "    signal.pause()\n"
+                    "pathlib.Path('result').write_text('complete')\n"
+                )
+                (directory / "driver.ts").write_text(
+                    "import { spawnSync } from 'node:child_process';\n"
+                    "const ninja = spawnSync(process.argv[2], [], { stdio: 'inherit' });\n"
+                    "const quiet = false;\n"
+                    f"function finish() {{ {branch} }}\n"
+                    "finish();\n"
+                )
+                argv = [str(bun), "driver.ts", str(executable)]
+                interrupted = run_isolated(argv, directory)
+                shell_status = interrupted.returncode if interrupted.returncode >= 0 else 128 - interrupted.returncode
+                self.assertEqual(shell_status, 130, interrupted.stdout + interrupted.stderr)
+                self.assertFalse((directory / "result").exists())
+                resumed = run_isolated(argv, directory)
+                self.assertEqual(resumed.returncode, 0, resumed.stdout + resumed.stderr)
+                self.assertEqual((directory / "result").read_text(), "complete")
 
 
 if __name__ == "__main__":
