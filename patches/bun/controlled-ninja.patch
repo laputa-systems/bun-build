@@ -265,3 +265,28 @@
    if (!isHost && cfg.fuzzilli && /^bun_(aot|sema)(_|$)/.test(unit.crateName)) {
      args.push(
        "-Cpasses=sancov-module",
+--- a/scripts/build/flags.ts
++++ b/scripts/build/flags.ts
+@@ -703,6 +703,11 @@
+ // ═══════════════════════════════════════════════════════════════════════════
+
+ export const bunOnlyFlags: Flag[] = [
++  {
++    flag: "-DBUN_STATIC_MUSL=1",
++    when: c => c.linux && c.abi === "musl",
++    desc: "Use statically linked musl signal functions",
++  },
+   {
+     flag: "-DBUN_LOCKED_ENVIRONMENT=1",
+     when: c => c.lockEnvironment,
+--- a/src/jsc/bindings/BunSignalActions.cpp
++++ b/src/jsc/bindings/BunSignalActions.cpp
+@@ -27,7 +27,7 @@
+
+ // With glibc and musl the executable defines the functions of libc that set a signal's action or block it, so that a library's
+ // call arrives here. A sanitizer's run time defines them itself.
+-#if HANDLES_ACCESS_FAULTS_BY_SIGNAL && OS(LINUX) && !OS(ANDROID) && !ASAN_ENABLED
++#if HANDLES_ACCESS_FAULTS_BY_SIGNAL && OS(LINUX) && !OS(ANDROID) && !ASAN_ENABLED && !defined(BUN_STATIC_MUSL)
+ #define DEFINES_SIGNAL_FUNCTIONS_OF_LIBC 1
+ #else
+ #define DEFINES_SIGNAL_FUNCTIONS_OF_LIBC 0
