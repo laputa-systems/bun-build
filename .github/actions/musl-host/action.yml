@@ -1,5 +1,7 @@
 name: Prepare the musl host
-description: Install the musl loader the buildlib Python shim runs on.
+description: >-
+  Install the musl loader the buildlib Python shim runs on, and the musl C++
+  runtime that upstream's musl bootstrap Bun links dynamically.
 
 runs:
   using: composite
@@ -10,3 +12,11 @@ runs:
       run: |
         sudo apt-get update
         sudo apt-get install -y --no-install-recommends musl
+
+    - name: Install the musl C++ runtime for the bootstrap Bun
+      if: runner.os == 'Linux'
+      shell: bash -euo pipefail {0}
+      env:
+        SCRIPT: ${{ github.action_path }}/musl_runtime.py
+        RUNTIME: ${{ runner.temp }}/musl-runtime
+      run: sh bootstrap/buildlib-run -- -P -s "$SCRIPT" "$RUNTIME"

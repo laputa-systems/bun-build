@@ -30,8 +30,8 @@ test:
 	TARGET=$(TARGET) JOBS=$(or $(JOBS),2) $(PYTHON) build.py controller-test --case $(CASE)
 
 lint:
-	uv run --frozen ruff check build.py buildsys tests
-	uv run --frozen ty check build.py buildsys tests
+	uv run --frozen ruff check build.py buildsys tests .github/actions
+	uv run --frozen ty check build.py buildsys tests .github/actions
 
 clean:
 	@for artifact in ./build ./dist ./.work/inputs ./.work/tools ./.ruff_cache; do \
