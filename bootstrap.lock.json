@@ -33,35 +33,35 @@
         "kache-aarch64-apple-darwin": {
           "sha256": "cabc67be98ef7a5fdfd513f5e5bc3ce196f5e8cc4e3ce6856cde9d75a8897210",
           "size": 304472,
-          "url": "https://github.com/joshuarli/kache/releases/download/release-7c460a8754a34374e650cb9f2a416bd8142ff161/kache-aarch64-apple-darwin.tar.xz"
+          "url": "https://github.com/joshuarli/kache/releases/download/release-1757c99e3ca8a3b1c0adda7d9cf1d9df11f9fb67/kache-aarch64-apple-darwin.tar.xz"
         },
         "kache-aarch64-unknown-linux-musl": {
           "sha256": "3e655b332805f53604336c125d37c05e61d79087013e358e4bc444afec1cbce7",
           "size": 366608,
-          "url": "https://github.com/joshuarli/kache/releases/download/release-7c460a8754a34374e650cb9f2a416bd8142ff161/kache-aarch64-unknown-linux-musl-static.tar.xz"
+          "url": "https://github.com/joshuarli/kache/releases/download/release-1757c99e3ca8a3b1c0adda7d9cf1d9df11f9fb67/kache-aarch64-unknown-linux-musl-static.tar.xz"
         },
         "kache-engine-aarch64-apple-darwin": {
-          "sha256": "c591e39dd79cd0df3a709b670787316e236f41973fda9ead4b866f47c3232a93",
-          "size": 2878340,
-          "url": "https://github.com/joshuarli/kache/releases/download/release-7c460a8754a34374e650cb9f2a416bd8142ff161/kache-engine-aarch64-apple-darwin.tar.xz"
+          "sha256": "e750a3d7871b78cb2a813727cde3aeb5b78d8634a6907d883c699d4f12262cca",
+          "size": 2879968,
+          "url": "https://github.com/joshuarli/kache/releases/download/release-1757c99e3ca8a3b1c0adda7d9cf1d9df11f9fb67/kache-engine-aarch64-apple-darwin.tar.xz"
         },
         "kache-engine-aarch64-unknown-linux-musl": {
-          "sha256": "5c6af7899553caed7f8561669e06d74200093a1a7fafc7ffb2bc2215327c031d",
-          "size": 3129196,
-          "url": "https://github.com/joshuarli/kache/releases/download/release-7c460a8754a34374e650cb9f2a416bd8142ff161/kache-engine-aarch64-unknown-linux-musl-static.tar.xz"
+          "sha256": "80b86bbb379681a53c2dcc1de80097126d3a0069f0629f72690eea097ac2e333",
+          "size": 3130308,
+          "url": "https://github.com/joshuarli/kache/releases/download/release-1757c99e3ca8a3b1c0adda7d9cf1d9df11f9fb67/kache-engine-aarch64-unknown-linux-musl-static.tar.xz"
         },
         "kache-engine-x86_64-unknown-linux-musl": {
-          "sha256": "0502f90db242d9cbab8de7b263f3171a28a52f76f707ddd4820047a32b840347",
-          "size": 3674644,
-          "url": "https://github.com/joshuarli/kache/releases/download/release-7c460a8754a34374e650cb9f2a416bd8142ff161/kache-engine-x86_64-unknown-linux-musl-static.tar.xz"
+          "sha256": "4105db5d74d581f8035a3318d8576219fb0186c2c413a59479aa59e448658e80",
+          "size": 3676764,
+          "url": "https://github.com/joshuarli/kache/releases/download/release-1757c99e3ca8a3b1c0adda7d9cf1d9df11f9fb67/kache-engine-x86_64-unknown-linux-musl-static.tar.xz"
         },
         "kache-x86_64-unknown-linux-musl": {
           "sha256": "08ac844c30fff2020ba483fc8b745c4d820bb556c89219d282111f3947db7813",
           "size": 413188,
-          "url": "https://github.com/joshuarli/kache/releases/download/release-7c460a8754a34374e650cb9f2a416bd8142ff161/kache-x86_64-unknown-linux-musl-static.tar.xz"
+          "url": "https://github.com/joshuarli/kache/releases/download/release-1757c99e3ca8a3b1c0adda7d9cf1d9df11f9fb67/kache-x86_64-unknown-linux-musl-static.tar.xz"
         }
       },
-      "tag": "release-7c460a8754a34374e650cb9f2a416bd8142ff161",
+      "tag": "release-1757c99e3ca8a3b1c0adda7d9cf1d9df11f9fb67",
       "version": "2.0.0-rc.2"
     },
     "llvm": {
