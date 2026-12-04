@@ -6,7 +6,10 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
+import sys
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
 from buildsys import bunbuild
@@ -138,7 +141,9 @@ def cache_equivalence(root: Path, triple: str, jobs: int) -> dict[str, object]:
     warm = runs["warm"]
     assert isinstance(warm, dict)
     failures.extend(require_warm_restores(warm["events"]))
+    mutations = mutation_checks(root, triple, prepared) if not failures else {}
     report = {
+        "mutations": mutations,
         "schema_version": 1,
         "target": triple,
         "kache": str(kache),
@@ -150,3 +155,101 @@ def cache_equivalence(root: Path, triple: str, jobs: int) -> dict[str, object]:
     if failures:
         raise CacheCheckError("cache equivalence failed:\n" + "\n".join(failures))
     return report
+
+
+def mutation_checks(root: Path, triple: str, prepared: dict[str, object]) -> dict[str, object]:
+    llvm_bin = prepared["llvm_bin"]
+    language = prepared["language"]
+    kache = prepared["kache"]
+    assert isinstance(llvm_bin, Path) and isinstance(language, dict) and isinstance(kache, Path)
+    rust = language["rust"]
+    assert isinstance(rust, Path)
+    work = root / ".work" / "cache-mutations" / triple
+    _remove_owned_tree(work, root / ".work")
+    work.mkdir(parents=True)
+    env = bunbuild.build_environment(prepared, triple, root)
+    env["KACHE_CACHE_DIR"] = str(work / "store")
+    runtime = Path(env["KACHE_RUNTIME_DIR"])
+    clang = llvm_bin / "clang++"
+    rustc = rust / "bin" / "rustc"
+    ar = llvm_bin / "llvm-ar"
+    results: dict[str, object] = {}
+
+    def run(command: list[str], *, wrapped: bool = False) -> None:
+        argv = [str(kache), *command] if wrapped else command
+        result = subprocess.run(argv, cwd=work, env=env, text=True, capture_output=True, check=False)
+        if result.returncode:
+            raise CacheCheckError(f"mutation command failed ({result.returncode}): {argv}\n{result.stdout}{result.stderr}")
+
+    def check(name: str, command: list[str], output: Path, mutate: Callable[[], object]) -> None:
+        run(command)
+        baseline = output.read_bytes()
+        output.unlink()
+        offset = _event_offset(runtime)
+        run(command, wrapped=True)
+        original = output.read_bytes()
+        output.unlink()
+        run(command, wrapped=True)
+        restored = output.read_bytes()
+        mutate()
+        output.unlink()
+        run(command)
+        expected = output.read_bytes()
+        output.unlink()
+        run(command, wrapped=True)
+        actual = output.read_bytes()
+        events = read_events(runtime, after=offset)
+        observed = [event.get("result") for event in events]
+        if observed != ["miss", "local_hit", "miss"]:
+            raise CacheCheckError(f"{name}: expected miss, local_hit, miss; got {observed}: {events}")
+        if original != baseline or original != restored or expected != actual or original == expected:
+            raise CacheCheckError(f"{name}: baseline=original {baseline == original}, original=restored {original == restored}, expected=actual {expected == actual}, original=expected {original == expected}")
+        results[name] = {"events": observed, "bytes_match": True}
+
+    (work / "header.h").write_text("#pragma once\ninline int value() { return 1; }\n")
+    (work / "use.cc").write_text("int result() { return value(); }\n")
+    cxx = [str(clang), "-MMD", "-MT", "use.o", "-MF", "use.o.d", "-c", "use.cc", "-o", "use.o"]
+
+    def header(value: int) -> None:
+        (work / "header.h").write_text(f"#pragma once\ninline int value() {{ return {value}; }}\n")
+
+    def pch() -> None:
+        run([str(clang), "-x", "c++-header", "header.h", "-o", "header.pch"])
+
+    try:
+        run([str(kache), "daemon", "start"])
+        generated = [str(clang), "-include", "header.h", *cxx[1:]]
+        check("generated_header", generated, work / "use.o", lambda: header(2))
+        header(1)
+        pch()
+        pch_command = [str(clang), "-Winvalid-pch", "-Xclang", "-include-pch", "-Xclang", "header.pch", "-Xclang", "-include", "-Xclang", "header.h", *cxx[1:]]
+
+        def change_pch() -> None:
+            header(3)
+            pch()
+
+        check("pch", pch_command, work / "use.o", change_pch)
+        (work / "generated.rs").write_text("pub fn value() -> i32 { 1 }\n")
+        (work / "lib.rs").write_text('include!(concat!(env!("OUT_DIR"), "/generated.rs"));\n')
+        env["OUT_DIR"] = str(work)
+        rust_command = [str(rustc), "--crate-name", "fixture", "--crate-type", "rlib", "--emit=dep-info,link", "--out-dir", ".", f"--remap-path-prefix={work}={'/proc/self/cwd' if triple.endswith('linux-musl') else '/kache/workspace'}", "lib.rs"]
+        check("rust_generated", rust_command, work / "libfixture.rlib", lambda: (work / "generated.rs").write_text("pub fn value() -> i32 { 2 }\n"))
+        (work / "native.c").write_text("int native_value(void) { return 1; }\n")
+        (work / "lib.rs").write_text('extern "C" { fn native_value() -> i32; }\npub fn value() -> i32 { unsafe { native_value() } }\n')
+
+        def native(value: int) -> None:
+            (work / "native.c").write_text(f"int native_value(void) {{ return {value}; }}\n")
+            run([str(clang), "-c", "native.c", "-o", "native.o"])
+            run([str(ar), "rcs", "libnative.a", "native.o"])
+
+        native(1)
+        native_command = [*rust_command, "-L", "native=.", "-l", "static=native"]
+        check("rust_native", native_command, work / "libfixture.rlib", lambda: native(2))
+    finally:
+        stopped = subprocess.run([str(kache), "daemon", "stop"], cwd=work, env=env, text=True, capture_output=True, check=False)
+        if stopped.returncode:
+            message = f"failed to stop mutation cache daemon: {stopped.stderr}"
+            if sys.exception() is None:
+                raise CacheCheckError(message)
+            print(message, file=sys.stderr)
+    return results
