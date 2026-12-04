@@ -2,9 +2,9 @@
 
 Independent build system for locked upstream Bun source. It will produce
 release-ready Bun archives for `x86_64-unknown-linux-musl`,
-`aarch64-unknown-linux-musl`, and `aarch64-apple-darwin`. The implemented
-frontier is B0: candidate resolution, input locks, verified acquisition state,
-and lock tests.
+`aarch64-unknown-linux-musl`, and `aarch64-apple-darwin`. The controller implements locked acquisition, native builds,
+product qualification, packaging and release assembly. Target qualification
+is in progress.
 
 The roadmap, [docs/roadmap.md](docs/roadmap.md), holds all current and future
 work; its Status is the resume point.
