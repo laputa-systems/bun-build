@@ -44,7 +44,7 @@ class EventSummaryTest(unittest.TestCase):
     def test_summary_splits_languages_and_counts_passthrough_reasons(self):
         summary = cachecheck.summarize_events(self.events(
             {"result": "miss", "object_output": "a.o"},
-            {"result": "passthrough", "object_output": "b.o", "reason": "unsupported|flag"},
+            {"result": "passthrough", "object_output": "b.o", "passthrough_reason": "unsupported|flag"},
             {"result": "local_hit", "crate_name": "x"},
         ))
         self.assertEqual(summary["results"], {"cc": {"miss": 1, "passthrough": 1}, "rust": {"local_hit": 1}})

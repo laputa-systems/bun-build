@@ -62,7 +62,7 @@ def summarize_events(events: list[dict[str, object]]) -> dict[str, object]:
         result = str(event.get("result"))
         results[language][result] += 1
         if result == "passthrough":
-            reasons[f"{language}: {event.get('reason')}"] += 1
+            reasons[f"{language}: {event.get('passthrough_reason')}"] += 1
     return {
         "results": {language: dict(sorted(counts.items())) for language, counts in results.items()},
         "passthrough_reasons": dict(reasons.most_common()),
