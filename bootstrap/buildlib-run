@@ -12,6 +12,12 @@ case "$system:$machine" in
     Linux:aarch64|Linux:arm64) target=aarch64-unknown-linux-musl; loader=/lib/ld-musl-aarch64.so.1 ;;
     *) fail "unsupported host: $system $machine" ;;
 esac
+if [ "$system" = Darwin ]; then
+    # python-build's macOS CPython records minos 27.0 and segfaults silently on older macOS.
+    macos=$(sw_vers -productVersion 2>/dev/null) || fail 'cannot read the macOS version from sw_vers'
+    case "${macos%%.*}" in ''|*[!0-9]*) fail "cannot parse macOS version: $macos" ;; esac
+    [ "${macos%%.*}" -ge 27 ] || fail "macOS $macos is too old: python-build's CPython requires macOS 27 or newer"
+fi
 python_url='' python_size='' python_sha='' wheel_url='' wheel_sha=''
 while read -r kind a b c d extra; do
     [ -z "${extra:-}" ] || fail 'invalid lock record'

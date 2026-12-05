@@ -25,7 +25,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "laputa-buildlib", specifier = "==0.3.2" }]
+requires-dist = [{ name = "laputa-buildlib", specifier = "==0.10.0" }]
 
 [package.metadata.requires-dev]
 dev = [
@@ -35,10 +35,10 @@ dev = [
 
 [[package]]
 name = "laputa-buildlib"
-version = "0.3.2"
+version = "0.10.0"
 source = { registry = "https://pypi.17166969.xyz/current/simple/" }
 wheels = [
-    { url = "https://pypi.17166969.xyz/current/wheels/laputa_buildlib-0.3.2-py3-none-any.whl", hash = "sha256:fb42251cc9ba6c9dd74e1d1050e66bde2571de8307e27be40cb66f026ef92024" },
+    { url = "https://pypi.17166969.xyz/current/wheels/laputa_buildlib-0.10.0-py3-none-any.whl", hash = "sha256:9265054b6ae6fa9fb5255c3a0404ee00df070dc65c94516879594bfc4dd6cced" },
 ]
 
 [[package]]
