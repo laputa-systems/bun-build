@@ -27,10 +27,10 @@ GIT_TAG = "release-de7a318531a35ad7bca91afcb54b7963780eb931"
 KACHE_REPOSITORY = "joshuarli/kache"
 KACHE_TAG = "release-1757c99e3ca8a3b1c0adda7d9cf1d9df11f9fb67"
 NINJA_TAG = "v1.13.2"
-BUILDLIB_VERSION = "0.3.2"
-BUILDLIB_URL = "https://pypi.17166969.xyz/current/wheels/laputa_buildlib-0.3.2-py3-none-any.whl"
-BUILDLIB_SHA256 = "fb42251cc9ba6c9dd74e1d1050e66bde2571de8307e27be40cb66f026ef92024"
-BUILDLIB_SIZE = 33576
+BUILDLIB_VERSION = "0.10.0"
+BUILDLIB_URL = "https://pypi.17166969.xyz/current/wheels/laputa_buildlib-0.10.0-py3-none-any.whl"
+BUILDLIB_SHA256 = "9265054b6ae6fa9fb5255c3a0404ee00df070dc65c94516879594bfc4dd6cced"
+BUILDLIB_SIZE = 47414
 
 BOOTSTRAP_ASSETS = {
     "aarch64-apple-darwin": "bun-darwin-aarch64.zip",

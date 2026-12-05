@@ -3,7 +3,7 @@ name = "bun-build"
 version = "0.1.0"
 description = "Independent build system for locked Bun source"
 requires-python = ">=3.15"
-dependencies = ["laputa-buildlib==0.3.2"]
+dependencies = ["laputa-buildlib==0.10.0"]
 
 [tool.uv]
 environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]

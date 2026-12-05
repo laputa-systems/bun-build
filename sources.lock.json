@@ -219,10 +219,10 @@
       "name": "laputa-buildlib",
       "purpose": "Shared lock, download, target and release helpers",
       "role": "build-tool",
-      "sha256": "fb42251cc9ba6c9dd74e1d1050e66bde2571de8307e27be40cb66f026ef92024",
-      "size": 33576,
-      "url": "https://pypi.17166969.xyz/current/wheels/laputa_buildlib-0.3.2-py3-none-any.whl",
-      "version": "0.3.2"
+      "sha256": "9265054b6ae6fa9fb5255c3a0404ee00df070dc65c94516879594bfc4dd6cced",
+      "size": 47414,
+      "url": "https://pypi.17166969.xyz/current/wheels/laputa_buildlib-0.10.0-py3-none-any.whl",
+      "version": "0.10.0"
     },
     {
       "license": "GPL-2.0-only",
