@@ -13,7 +13,7 @@ from pathlib import Path
 
 from buildlib import elf, macho
 
-from buildsys import bunbuild, toolchain
+from buildsys import bunbuild, cpufloor, toolchain
 from buildsys.lockmodel import write_json_atomic
 
 FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "qualification"
@@ -107,7 +107,7 @@ def prepare_workspace(work: Path) -> Path:
 
 
 def native_flags(triple: str, sysroot: Path | None) -> list[str]:
-    flags = [f"--target={triple}", "-O2", "-shared", "-fPIC"]
+    flags = [f"--target={triple}", *cpufloor.cflags(triple), "-O2", "-shared", "-fPIC"]
     if sysroot is not None:
         flags.append(f"--sysroot={sysroot}")
     if triple.endswith("apple-darwin"):
