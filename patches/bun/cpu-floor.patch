@@ -1,0 +1,61 @@
+--- a/scripts/build/flags.ts
++++ b/scripts/build/flags.ts
+@@ -94,9 +94,9 @@
+     desc: "Target Apple M1 (works on all Apple Silicon)",
+   },
+   {
+-    flag: "-march=armv8-a+crc",
++    flag: "-march=armv8-a+crc+crypto",
+     when: c => (c.linux || c.freebsd) && c.arm64 && c.abi !== "android",
+-    desc: "ARM64 Linux/FreeBSD: ARMv8-A base + CRC. No -mtune: it keeps the fortified wrappers out of line",
++    desc: "ARM64 Linux/FreeBSD: the laputa fleet CPU floor, ARMv8-A + crypto (AES, SHA-2), keeping upstream's CRC. No -mtune: it keeps the fortified wrappers out of line",
+   },
+   {
+     flag: ["-march=armv8-a+crc", "-mtune=cortex-a78"],
+@@ -111,9 +111,9 @@
+     desc: "ARM64 Windows: ARMv8-A base + CRC, generic tuning (clang-cl prefix required)",
+   },
+   {
+-    flag: "-march=nehalem",
++    flag: ["-march=x86-64-v3", "-madx", "-maes", "-mpclmul"],
+     when: c => c.x64,
+-    desc: "x64: Nehalem (2008) — no AVX, broadest compatibility",
++    desc: "x64: the laputa fleet CPU floor, x86-64-v3 + ADX, AES-NI and PCLMULQDQ",
+   },
+ ];
+ 
+--- a/scripts/build/rust.ts
++++ b/scripts/build/rust.ts
+@@ -139,9 +139,18 @@
+  * clang-cl (windows) spells the same flags `/clang:-march=...`. For apple-m1,
+  * that is not enough: see `ccidx` in flags.ts.
+  */
++const x64FeatureFlags: Record<string, string> = { "-madx": "adx", "-maes": "aes", "-mpclmul": "pclmulqdq" };
++
+ function rustCpuTargetFlags(cfg: Config): string[] {
+   const rustflags: string[] = [];
++  const x64Features: string[] = [];
+   for (const clangFlag of computeCpuTargetFlags(cfg)) {
++    // x86 feature flags beside -march (the laputa fleet CPU floor) are rustc target features.
++    const x64Feature = cfg.x64 ? x64FeatureFlags[clangFlag] : undefined;
++    if (x64Feature !== undefined) {
++      x64Features.push(`+${x64Feature}`);
++      continue;
++    }
+     const parsed = /^(?:\/clang:)?-m(cpu|tune|arch)=(.+)$/.exec(clangFlag);
+     assert(parsed !== null, `rustCpuTargetFlags() can't translate cpuTargetFlags entry '${clangFlag}'`);
+     const kind = parsed[1]!;
+@@ -154,9 +163,12 @@
+       const [level, ...extensions] = value.split("+");
+       assert(level === "armv8-a", `rustCpuTargetFlags() only knows how to spell -march=armv8-a, not -march=${value}`);
+       rustflags.push("-Ctarget-cpu=generic");
+-      if (extensions.length > 0) rustflags.push(`-Ctarget-feature=${extensions.map(ext => `+${ext}`).join(",")}`);
++      // rustc has no `crypto` feature; on armv8-a clang's +crypto is AES and SHA-2.
++      const features = extensions.flatMap(ext => (ext === "crypto" ? ["aes", "sha2"] : [ext]));
++      if (features.length > 0) rustflags.push(`-Ctarget-feature=${features.map(ext => `+${ext}`).join(",")}`);
+     }
+   }
++  if (x64Features.length > 0) rustflags.push(`-Ctarget-feature=${x64Features.join(",")}`);
+   // clang turns this on by itself for the target and rustc does not, so LTO would inline no C++ into Rust.
+   if (cfg.abi === "android" && cfg.arm64) rustflags.push("-Zllvm-target-feature=+fix-cortex-a53-835769");
+   return rustflags;

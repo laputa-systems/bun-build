@@ -29,7 +29,11 @@ helper for transport and verifies the fetched commit before checking it out.
 The fetch ignores user and system Git configuration.
 
 `build` runs Bun's own build driver with the pinned toolchain, Gluon as Ninja,
-and networking disabled on Linux. `CACHE=off` (the default) compiles directly;
+and networking disabled on Linux. Every compile targets the fleet CPU floor
+(x86-64-v3 with ADX, AES-NI and PCLMULQDQ; Armv8-A with crypto; `apple-m1`):
+`patches/bun/cpu-floor.patch` sets it in Bun's driver in place of upstream's
+Nehalem x64 baseline, and `buildsys/cpufloor.py` holds it for the controller's
+own compiles. `CACHE=off` (the default) compiles directly;
 `CACHE=kache` launches C/C++ compiles and wraps rustc with the pinned kache
 client against a checkout-local store.
 

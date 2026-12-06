@@ -10,7 +10,10 @@ from pathlib import Path
 
 from buildlib import targets as shared_targets
 
-from buildsys import bunbuild, qualify, toolchain
+from buildsys import bunbuild, cpufloor, qualify, toolchain
+from buildsys.targets import SUPPORTED_TRIPLES
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 ELF_GOOD = {"pie": False, "stack_nx": True, "rpaths": [], "leaked_paths": [], "dependencies": [], "interpreter": None}
 DARWIN_GOOD = {
@@ -121,6 +124,29 @@ class TargetContractTest(unittest.TestCase):
                 env = run.call_args.kwargs["env"]
                 self.assertEqual(env["CC"], f"/llvm/bin/clang --target={machine}-alpine-linux-musl --sysroot=/sysroot")
                 self.assertEqual(env["CXX"], f"/llvm/bin/clang++ --target={machine}-alpine-linux-musl --sysroot=/sysroot")
+                floor = " ".join(cpufloor.cflags(triple))
+                self.assertIn(floor, env["CFLAGS"])
+                self.assertIn(floor, env["CXXFLAGS"])
+
+    def test_every_target_has_the_fleet_cpu_floor(self):
+        self.assertEqual(set(cpufloor.CFLAGS), set(SUPPORTED_TRIPLES))
+        self.assertEqual(set(cpufloor.RUSTFLAGS), set(SUPPORTED_TRIPLES))
+        self.assertEqual(cpufloor.cflags("x86_64-unknown-linux-musl"), ["-march=x86-64-v3", "-madx", "-maes", "-mpclmul"])
+        self.assertEqual(cpufloor.cflags("aarch64-unknown-linux-musl"), ["-march=armv8-a+crypto"])
+        self.assertEqual(cpufloor.cflags("aarch64-apple-darwin"), ["-mcpu=apple-m1"])
+
+    def test_bun_driver_builds_at_the_fleet_cpu_floor(self):
+        patch = (REPO_ROOT / "patches" / "bun" / "cpu-floor.patch").read_text(encoding="utf-8")
+        added = "\n".join(line for line in patch.splitlines() if line.startswith("+"))
+        removed = "\n".join(line for line in patch.splitlines() if line.startswith("-"))
+        x64 = ", ".join(f'"{flag}"' for flag in cpufloor.cflags("x86_64-unknown-linux-musl"))
+        self.assertIn(f"flag: [{x64}],", added)
+        self.assertIn('flag: "-march=nehalem",', removed)
+        self.assertIn('flag: "-march=armv8-a+crc+crypto",', added)
+        self.assertIn('"-madx": "adx", "-maes": "aes", "-mpclmul": "pclmulqdq"', added)
+        self.assertIn("cpu-floor.patch", toolchain.BUN_PATCHES)
+        x64_args = bunbuild._driver_args(Path("/bun"), "x86_64-unknown-linux-musl", Path("/build"), Path("/cache"))
+        self.assertIn("--baseline=off", x64_args)
 
     def test_icu_rejects_non_linux_targets(self):
         with self.assertRaisesRegex(bunbuild.BunBuildError, "not yet qualified"):
