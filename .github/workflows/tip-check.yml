@@ -64,6 +64,8 @@ jobs:
           path: |
             sources.lock.json
             bootstrap.lock.json
+            .github/tools.lock.json
+          include-hidden-files: true
           if-no-files-found: error
 
   qualify:
