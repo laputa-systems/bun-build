@@ -232,7 +232,11 @@
       "sha256": "d4db4bdb66a54ef86500bb8ea834e3769ff5502f22d1ab40b360edc1566a0e92",
       "size": 1981326,
       "target": "aarch64-unknown-linux-musl",
-      "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/aarch64/linux-headers-7.2.1-r0.apk",
+      "urls": [
+        "https://dl-cdn.alpinelinux.org/alpine/edge/main/aarch64/linux-headers-7.2.1-r0.apk",
+        "https://github.com/laputa-systems/python-build/releases/download/bootstrap-inputs/d4db4bdb66a54ef86500bb8ea834e3769ff5502f22d1ab40b360edc1566a0e92",
+        "https://mirrors.edge.kernel.org/alpine/edge/main/aarch64/linux-headers-7.2.1-r0.apk"
+      ],
       "version": "7.2.1-r0"
     },
     {
