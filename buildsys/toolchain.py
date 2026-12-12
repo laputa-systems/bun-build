@@ -16,7 +16,7 @@ from typing import Any
 
 from buildlib import elf, tools
 
-from buildsys import fetch
+from buildsys import cpufloor, fetch
 from buildsys.inventory import ICU_EXPECTATION, inspect_source
 from buildsys.lockmodel import write_json_atomic
 
@@ -235,6 +235,7 @@ def prepare_musl_ninja_oracle(root: Path, triple: str, inputs: dict[str, Path]) 
         f"cmake:{_output([str(cmake_bin / 'cmake'), '--version']).splitlines()[0]}",
         f"sysroot:{sysroot.name}",
         f"triple:{triple}",
+        f"cpu-floor:{' '.join(cpufloor.cflags(triple))}",
     ]
     identity = "\n".join(identity_parts)
     digest = hashlib.sha256(identity.encode()).hexdigest()[:16]
@@ -245,7 +246,7 @@ def prepare_musl_ninja_oracle(root: Path, triple: str, inputs: dict[str, Path]) 
         build = destination / "build"
         destination.mkdir(parents=True)
         extract_tar(source_archive, source)
-        target_flags = f"--target={triple} --sysroot={sysroot}"
+        target_flags = " ".join([f"--target={triple}", f"--sysroot={sysroot}", *cpufloor.cflags(triple)])
         configure = [
             str(cmake_bin / "cmake"),
             "-S", str(source),
@@ -319,15 +320,21 @@ def prepare_kache(root: Path, triple: str, inputs: dict[str, Path]) -> dict[str,
     return {product: suite / product for product in result}
 
 
+# Applied in order to the extracted Bun source; each is part of the prepared-source identity.
+BUN_PATCHES = ("controlled-ninja.patch", "cpu-floor.patch")
+
+
 def prepare_bun_source(root: Path, triple: str, inputs: dict[str, Path]) -> Path:
     archive = inputs.get("bun")
     if archive is None:
         raise ToolchainError("missing pinned Bun source archive")
-    patch = root / "patches" / "bun" / "controlled-ninja.patch"
-    if not patch.is_file():
-        raise ToolchainError(f"Bun executor-selection patch is missing: {patch}")
-    patch_content = patch.read_text(encoding="utf-8").replace("\r\n", "\n")
-    identity = _sha256_file(archive) + "\n" + hashlib.sha256(patch_content.encode()).hexdigest()
+    patches: list[tuple[Path, str]] = []
+    for name in BUN_PATCHES:
+        patch = root / "patches" / "bun" / name
+        if not patch.is_file():
+            raise ToolchainError(f"Bun patch is missing: {patch}")
+        patches.append((patch, patch.read_text(encoding="utf-8").replace("\r\n", "\n")))
+    identity = _sha256_file(archive) + "".join("\n" + hashlib.sha256(content.encode()).hexdigest() for _, content in patches)
     destination = root / ".work" / "src" / f"bun-{hashlib.sha256(identity.encode()).hexdigest()[:16]}"
 
     def populate() -> None:
@@ -335,19 +342,23 @@ def prepare_bun_source(root: Path, triple: str, inputs: dict[str, Path]) -> Path
         if not (destination / "scripts" / "build.ts").is_file():
             raise ToolchainError(f"extracted Bun source lacks scripts/build.ts: {destination}")
         git = owned_tool_bin(root, "git", triple) / "git"
-        result = subprocess.run(
-            [str(git), "apply", "--no-index", "-p1", "-"],
-            cwd=destination,
-            input=patch_content,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        if result.returncode != 0:
-            raise ToolchainError(f"Bun executor-selection patch failed: {patch}\n{result.stderr}")
+        for patch, content in patches:
+            result = subprocess.run(
+                [str(git), "apply", "--no-index", "-p1", "-"],
+                cwd=destination,
+                input=content,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            if result.returncode != 0:
+                raise ToolchainError(f"Bun patch failed: {patch}\n{result.stderr}")
         patched = destination / "scripts" / "build" / "ninja-release.ts"
         if "BUN_BUILD_NINJA" not in patched.read_text(encoding="utf-8"):
             raise ToolchainError("Bun executor-selection patch did not install BUN_BUILD_NINJA")
+        cpu_flags = (destination / "scripts" / "build" / "flags.ts").read_text(encoding="utf-8")
+        if '"-march=nehalem"' in cpu_flags or '"-march=x86-64-v3", "-madx", "-maes", "-mpclmul"' not in cpu_flags:
+            raise ToolchainError("Bun CPU-floor patch did not replace the Nehalem x64 target")
 
     return _prepare_tree(destination, identity, populate)
 
@@ -548,7 +559,8 @@ def prepare_musl_sysroot(root: Path, triple: str, inputs: dict[str, Path], llvm_
     if linux_headers is None:
         raise ToolchainError(f"missing Linux kernel headers input linux-headers-{triple}")
     llvm_root = llvm_bin.parent
-    identity = "\n".join((triple, _sha256_file(archive), _sha256_file(linux_headers), str(llvm_root), "shared-musl-v3"))
+    floor = cpufloor.cflags(triple)
+    identity = "\n".join((triple, _sha256_file(archive), _sha256_file(linux_headers), str(llvm_root), " ".join(floor), "shared-musl-v4"))
     digest = hashlib.sha256(identity.encode()).hexdigest()[:16]
     destination = root / ".work" / "sysroot" / triple / digest
     source = root / ".work" / "sysroot" / triple / f"musl-source-{digest}"
@@ -575,6 +587,7 @@ def prepare_musl_sysroot(root: Path, triple: str, inputs: dict[str, Path], llvm_
             "AR": str(llvm_bin / "llvm-ar"),
             "RANLIB": str(llvm_bin / "llvm-ranlib"),
             "LIBCC": str(builtins[0]),
+            "CFLAGS": " ".join(floor),
         })
         _run([str(source / "configure"), f"--target={machine}", "--prefix=/usr", "--disable-wrapper"], cwd=build, env=env)
         jobs = os.environ.get("CPU_SLOT_COUNT") or "2"
@@ -719,7 +732,7 @@ def run_native_probes(root: Path, triple: str, llvm_bin: Path, rust: Path, sysro
     ar = str(llvm_bin / "llvm-ar")
     nm = str(llvm_bin / "llvm-nm")
     readobj = str(llvm_bin / "llvm-readobj")
-    target_flags = [f"--target={triple}"]
+    target_flags = [f"--target={triple}", *cpufloor.cflags(triple)]
     if sysroot is not None:
         target_flags.append(f"--sysroot={sysroot}")
     if triple.endswith("apple-darwin"):
@@ -754,7 +767,7 @@ def run_native_probes(root: Path, triple: str, llvm_bin: Path, rust: Path, sysro
     if sysroot is not None:
         bun_spelling = work / "probe-cxx-bun-link"
         machine = triple.split("-", 1)[0]
-        _compile_probe(cxx, cpp_source, bun_spelling, [f"--target={machine}-alpine-linux-musl", f"--sysroot={sysroot}", "-O2", "-static"], compile_env)
+        _compile_probe(cxx, cpp_source, bun_spelling, [f"--target={machine}-alpine-linux-musl", f"--sysroot={sysroot}", *cpufloor.cflags(triple), "-O2", "-static"], compile_env)
         if _output([str(bun_spelling)]) != "cpp-ok":
             raise ToolchainError("static C++ probe linked with Bun's musl flags did not run")
         if elf.interpreter(bun_spelling) is not None or elf.dependencies(bun_spelling):
@@ -784,12 +797,12 @@ def run_native_probes(root: Path, triple: str, llvm_bin: Path, rust: Path, sysro
         "CARGO_TARGET_DIR": str(work / "cargo-target"),
         "CARGO_NET_OFFLINE": "true",
         "RUSTC": str(rustc),
-        "RUSTFLAGS": f"-C linker-plugin-lto -C linker={cxx} -C target-cpu=nehalem" if triple.startswith("x86_64-") else f"-C linker-plugin-lto -C linker={cxx}",
+        "RUSTFLAGS": " ".join(["-C", "linker-plugin-lto", "-C", f"linker={cxx}", *cpufloor.rustflags(triple)]),
     })
     if triple.endswith("apple-darwin"):
         rust_env["SDKROOT"] = darwin_sdk()
         rust_env["MACOSX_DEPLOYMENT_TARGET"] = MACOS_DEPLOYMENT_TARGET
-        rust_env["RUSTFLAGS"] = f"-C linker={cxx} -C link-arg=-fuse-ld=lld"
+        rust_env["RUSTFLAGS"] = " ".join(["-C", f"linker={cxx}", "-C", "link-arg=-fuse-ld=lld", *cpufloor.rustflags(triple)])
     rust_log = _run([
         str(cargo), "build", "--release", "--target", triple,
         "-Zbuild-std=std,panic_abort", "--manifest-path", str(cargo_project / "Cargo.toml"), "--offline",

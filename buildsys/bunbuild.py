@@ -12,7 +12,7 @@ from pathlib import Path
 
 from buildlib import hashing
 
-from buildsys import releaseflow, toolchain, webkit
+from buildsys import cpufloor, releaseflow, toolchain, webkit
 from buildsys.lockmodel import write_json_atomic
 
 
@@ -121,6 +121,8 @@ def prepare_icu(
         digest.update(path.name.encode("utf-8") + b"\0" + path.read_bytes() + b"\0")
     digest.update(llvm_bin.parent.name.encode("utf-8") + b"\0")
     digest.update((sysroot.name if sysroot is not None else "no-sysroot").encode("utf-8") + b"\0")
+    floor = " ".join(cpufloor.cflags(triple))
+    digest.update(floor.encode("utf-8") + b"\0")
     key = digest.hexdigest()[:16]
     output = root / ".work" / "icu" / triple / key
     install = output / "install"
@@ -151,8 +153,8 @@ def prepare_icu(
         "AR": str(llvm_bin / "llvm-ar"),
         "RANLIB": str(llvm_bin / "llvm-ranlib"),
         "LDFLAGS": f"-fuse-ld=lld -L{llvm_bin.parent / 'lib'}",
-        "CFLAGS": "-O2 -fPIC -DU_STATIC_IMPLEMENTATION=1",
-        "CXXFLAGS": "-O2 -fPIC -DU_STATIC_IMPLEMENTATION=1 -DUCONFIG_NO_LEGACY_CONVERSION=1 -std=c++20 -fno-exceptions",
+        "CFLAGS": f"-O2 -fPIC {floor} -DU_STATIC_IMPLEMENTATION=1",
+        "CXXFLAGS": f"-O2 -fPIC {floor} -DU_STATIC_IMPLEMENTATION=1 -DUCONFIG_NO_LEGACY_CONVERSION=1 -std=c++20 -fno-exceptions",
     })
     log = output / "icu-build.log"
     for patch_name in ("udata-decompress-hook.patch", "decnum-allocation-failure.patch"):
@@ -362,6 +364,10 @@ def _driver_args(bun: Path, triple: str, build_dir: Path, cache_dir: Path) -> li
     ]
     if "abi" in target:
         args.append(f"--abi={target['abi']}")
+    if triple.startswith("x86_64-"):
+        # Upstream labels every x64 build "baseline" (Nehalem); patches/bun/cpu-floor.patch builds
+        # x64 at the fleet floor instead, so the label is turned off.
+        args.append("--baseline=off")
     if triple.endswith("apple-darwin"):
         args.append(f"--osxDeploymentTarget={toolchain.MACOS_DEPLOYMENT_TARGET}")
     return args
