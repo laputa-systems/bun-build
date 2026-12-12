@@ -75,6 +75,19 @@ class CandidateIdentityTest(unittest.TestCase):
         with self.assertRaisesRegex(releaseflow.ReleaseFlowError, "missing"):
             releaseflow.candidate_identity(root)
 
+    def test_resolved_candidate_preserves_identity_after_artifact_transfer(self):
+        resolve = job("tip-check.yml", "resolve")
+        uploaded = resolve.split("path: |\n", 1)[1].split("          include-hidden-files: true\n", 1)[0].splitlines()
+        paths = {line.strip() for line in uploaded}
+        self.assertEqual(paths, {"sources.lock.json", "bootstrap.lock.json", ".github/tools.lock.json"})
+        resolved = self.candidate_root()
+        qualified = self.candidate_root()
+        for path in paths:
+            locked = resolved / path
+            locked.write_bytes(locked.read_bytes() + b" ")
+            shutil.copyfile(locked, qualified / path)
+        self.assertEqual(releaseflow.candidate_identity(qualified), releaseflow.candidate_identity(resolved))
+
     def test_a_failed_candidate_is_preserved_and_never_recorded_as_qualified(self):
         qualify = job("tip-check.yml", "qualify")
         self.assertIn("if: failure()", qualify)
