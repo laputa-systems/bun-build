@@ -779,7 +779,7 @@ proc resolve_dependency_sources(root: Path, facts: SourceFacts) -> Result[List[M
     with_extras = with_extras.set("purpose", "Verified upstream dependency source archive for the pinned Bun build")
     entries += [with_extras]
   }
-  let musl_url = "https://musl.libc.org/releases/musl-1.2.6.tar.gz"
+  let musl_url = "https://distfiles.alpinelinux.org/distfiles/v3.24/musl-1.2.6.tar.gz"
   let musl_meta = verified_archive_metadata(root, "musl", musl_url)?
   let musl_entry = input_entry("musl", "1.2.6", musl_url, musl_meta.sha256, musl_meta.size, "toolchain", null)
   var musl_extras = musl_entry

@@ -10,8 +10,9 @@ use release_assets
 use targets
 use tool_cache
 
-const CANDIDATE_FILES = ["sources.lock.json", "bootstrap.lock.json", ".github/tools.lock.json"]
-const LEGACY_PYTHON_FILES = ["uv.lock", "bootstrap/python.lock"]
+const CANDIDATE_FILES = [
+  "sources.lock.json", "bootstrap.lock.json", ".github/tools.lock.json", "bootstrap/buildlib-tasks.lock",
+]
 const CANDIDATE_TREES = ["patches"]
 const SHARED_MANIFEST_FIELDS = [
   "product", "version", "source_revision", "sources_lock_sha256",
@@ -22,17 +23,10 @@ const SHARED_MANIFEST_FIELDS = [
 export type ArchiveCheck = {archive: Path, manifest_path: Path, manifest: Map[Any]}
 
 ## Every candidate input file, in hashing order.
-## Legacy Python packaging pins participate when present so pre-port checkouts keep their candidate identity.
 export proc candidate_inputs(root: Path) -> Result[List[Path], Error] {
   var paths: List[Path] = []
   for name in CANDIDATE_FILES {
     paths += [root / name]
-  }
-  for name in LEGACY_PYTHON_FILES {
-    let legacy = root / name
-    if legacy.is_file() ?? false {
-      paths += [legacy]
-    }
   }
   for tree in CANDIDATE_TREES {
     let directory = root / tree

@@ -1,4 +1,10 @@
 ##! Register Alpine's musl C++ runtime with the musl loader on a glibc runner.
+##!
+##! Upstream's bun-linux-*-musl bootstrap links libstdc++.so.6 and libgcc_s.so.1
+##! built for musl, which glibc runners do not ship. The libraries go in musl's
+##! search path only, so glibc programs never load them. Remove this when the
+##! bootstrap Bun input is retired (roadmap B10) or the fleet provisions musl
+##! shared libraries on glibc hosts (stuff STUF-117).
 
 use locks
 
