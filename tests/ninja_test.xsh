@@ -453,7 +453,7 @@ test interrupted_build_resumes_like_oracle { |ctx|
     directory.mkdir()?
     (directory / "build.ninja").write(
       "rule interrupted\n"
-      + "  command = sh interrupt.sh\n"
+      + "  command = exec sh interrupt.sh\n"
       + "build result: interrupted\n"
       + "default result\n")?
     (directory / "interrupt.sh").write(interrupt_script(r"""kill -INT "$PPID" """))?
@@ -469,30 +469,6 @@ test interrupted_build_resumes_like_oracle { |ctx|
     observations += [f"{interrupted.code},{resumed.code},{result_text}"]
   }
   assert observations[0] == observations[1]
-}
-
-proc extract_bun_driver_branch(repo: Path) -> Result[Str, Error] {
-  let patch_text = (repo / "patches" / "bun" / "controlled-ninja.patch").read_text()?
-  let file_header = "--- a/scripts/build.ts\n"
-  let after_header = patch_text.split(separator: file_header, maxsplit: 1)[1]
-  var section = after_header.split(separator: "\n--- a/", maxsplit: 1)[0]
-  while section.ends_with("\n") {
-    section = section.byte_slice(0, length: section.byte_len() - 1)
-  }
-  let driver_patch = file_header + section + "\n"
-  let source_dir = ""
-  let _ = source_dir
-  let work = fs.tempdir()?
-  defer { let _ = work.close() }
-  let source = work.host_path()? / "source"
-  (source / "scripts").mkdir(parents: true)?
-  let archive = repo / "inputs-placeholder"
-  let _ = archive
-  let applied = process_lib.run_capture(["patch", "-p1"], cwd: source, stdin: bytes.from_text(driver_patch))?
-  if applied.code != 0 {
-    return Err(error.failure(f"driver patch failed: {applied.stderr.decode_lossy()}"))
-  }
-  Ok(driver_patch)
 }
 
 test bun_driver_propagates_executor_and_process_group_interrupts { |ctx|
