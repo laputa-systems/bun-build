@@ -40,7 +40,7 @@ export proc git_environment(git: Path, base_environment: Map[Bytes]? = null) -> 
 }
 
 proc executable_file(path: Path) -> Bool {
-  (path.is_file() ?? false) and (fs.access(path, execute: true) ?? false)
+  common.is_file(path) and (fs.access(path, execute: true) ?? false)
 }
 
 ## Locate a host `git-remote-https` helper for the owned Git.
@@ -102,7 +102,7 @@ export proc webkit_revision(root: Path) -> Result[Str, Error] {
 ## True when `path` is a pristine checkout at `revision`.
 export proc valid_checkout(git: Path, path: Path, revision: Str, env: Map[Bytes]) -> Bool {
   let marker = path / ".git" / "buildsys-webkit"
-  if !(marker.is_file() ?? false) {
+  if !common.is_file(marker) {
     return false
   }
   if (marker.read_text() ?? "").trim() != revision {
@@ -170,7 +170,7 @@ export proc prepare_webkit(root: Path, triple: Str, git_override: Path? = null) 
   } else {
     toolchain_lib.owned_tool_bin(root, "git", triple)? / "git"
   }
-  if !(git.is_file() ?? false) {
+  if !common.is_file(git) {
     return Err(error.failure(f"owned git executable is missing: {git}"))
   }
   let env = git_environment(git)?

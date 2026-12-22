@@ -96,11 +96,11 @@ export proc extract_zip(archive: Path, destination: Path) -> Result[Unit, Error]
 }
 
 proc stamp_valid(path: Path, identity: Str) -> Bool {
-  if !(path.is_dir() ?? false) {
+  if !common.is_dir(path) {
     return false
   }
   let stamp = path / ".buildsys-identity"
-  if !(stamp.is_file() ?? false) {
+  if !common.is_file(stamp) {
     return false
   }
   (stamp.read_text() ?? "") == identity + "\n"
@@ -1231,7 +1231,7 @@ export proc doctor(root: Path, triple: Str) -> Result[Map[Any], Error] {
   var input_hashes: Map[Any] = {}
   for name in inputs.keys() |> sort |> collect() {
     let path = inputs.get(name)?
-    if path.is_file() ?? false {
+    if common.is_file(path) {
       input_hashes = input_hashes.set(name, sha256_file(path)?)
     }
   }

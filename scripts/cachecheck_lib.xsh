@@ -13,7 +13,7 @@ const ARTIFACT_SUFFIXES = [".o", ".a", ".rlib"]
 ## Digest every compiled object, archive, Rust library and top-level executable.
 export proc artifact_digests(build_dir: Path) -> Result[Map[Str], Error] {
   var digests: Map[Str] = {}
-  if !(build_dir.is_dir() ?? false) {
+  if !common.is_dir(build_dir) {
     return Ok(digests)
   }
   let entries = fs.walk(build_dir, gitignore: false, hidden: true)? |> collect()

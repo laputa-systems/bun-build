@@ -62,14 +62,20 @@ export proc read_json(path: Path) -> Result[Any, Error] {
   }
 }
 
-## True when `path` is a regular file.
+## True when `path` is a file after following a final symlink.
 export proc is_file(path: Path) -> Bool {
-  (path.is_file() ?? false) and !(path.is_symlink() ?? false)
+  match fs.stat(path, follow_symlinks: true) {
+    Ok(info) => info.kind == "file"
+    Err(_) => false
+  }
 }
 
-## True when `path` is a directory and not a symlink.
-export proc is_real_dir(path: Path) -> Bool {
-  (path.is_dir() ?? false) and !(path.is_symlink() ?? false)
+## True when `path` is a directory after following a final symlink.
+export proc is_dir(path: Path) -> Bool {
+  match fs.stat(path, follow_symlinks: true) {
+    Ok(info) => info.kind == "dir"
+    Err(_) => false
+  }
 }
 
 ## Make `path` executable while preserving its other permission bits.

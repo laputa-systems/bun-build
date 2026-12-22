@@ -124,7 +124,7 @@ export proc prepare_nodejs_headers(
 
 proc checked_run(command: List[Any], cwd: Path, env: Map[Bytes], log: Path) -> Result[Unit, Error] {
   let result = process_lib.run_capture(command, cwd:, env:)?
-  let existing = if log.is_file() ?? false { log.read_text() ?? "" } else { "" }
+  let existing = if common.is_file(log) { log.read_text() ?? "" } else { "" }
   let stdout = result.stdout.decode_lossy()
   let stderr = result.stderr.decode_lossy()
   let shown = process_lib.command_strings(command).join(separator: " ")

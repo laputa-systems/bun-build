@@ -30,7 +30,7 @@ export proc candidate_inputs(root: Path) -> Result[List[Path], Error] {
   }
   for tree in CANDIDATE_TREES {
     let directory = root / tree
-    if directory.is_dir() ?? false {
+    if common.is_dir(directory) {
       let entries = fs.walk(directory, gitignore: false, hidden: true)? |> collect()
       let files = entries
         |> where .kind == "file"
@@ -44,7 +44,7 @@ export proc candidate_inputs(root: Path) -> Result[List[Path], Error] {
   }
   var missing: List[Str] = []
   for path in paths {
-    if !(path.is_file() ?? false) {
+    if !common.is_file(path) {
       missing += [path.display()]
     }
   }
@@ -199,7 +199,7 @@ export proc read_manifest(path: Path) -> Result[Map[Any], Error] {
 export proc check_archive(directory: Path, triple: Str) -> Result[ArchiveCheck, Error] {
   let suffix = f"-{triple}.manifest.json"
   var manifests: List[Path] = []
-  if directory.is_dir() ?? false {
+  if common.is_dir(directory) {
     for entry in fs.children(directory)? |> collect() {
       if entry.name.starts_with(f"{product_lib.PRODUCT}-") and entry.name.ends_with(suffix) {
         manifests += [entry.path]
@@ -223,7 +223,7 @@ export proc check_archive(directory: Path, triple: Str) -> Result[ArchiveCheck, 
     return Err(error.failure(f"{manifest_path.name()} names no archive"))
   }
   let archive = directory / archive_name
-  if !(archive.is_file() ?? false) or (archive.is_symlink() ?? false) {
+  if !common.is_file(archive) or (archive.is_symlink() ?? false) {
     return Err(error.failure(f"missing archive {archive}"))
   }
   if (manifest.get("sha256") ?? null) != hashing.sha256_file(archive)? {

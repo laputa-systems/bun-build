@@ -314,7 +314,7 @@ proc sha256(path: Path) -> Result[Str, Error] {
 
 ## Inventory every pinned dependency and host assumption in one Bun source tree.
 export proc inspect_source(source: Path) -> Result[Map[Any], Error] {
-  if !(source.is_dir() ?? false) {
+  if !common.is_dir(source) {
     return Err(error.failure(f"Bun source tree is missing: {source}"))
   }
   let cargo_toml = source / "Cargo.toml"

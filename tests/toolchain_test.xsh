@@ -78,6 +78,10 @@ printf "%s\n" "${0%/*}/helpers"
   }
   helper.chmod(0o755)?
   assert webkit_lib.https_helper(git, root, env)? == helper
+  let target = host / "helpers" / "git-remote-http"
+  helper.rename(to: target)?
+  fs.symlink(Path("git-remote-http"), helper)?
+  assert webkit_lib.https_helper(git, root, env)? == helper
 }
 
 test restored_checkout_refreshes_stats_and_rejects_tracked_changes { |ctx|
