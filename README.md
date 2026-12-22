@@ -6,6 +6,11 @@ Independent build system for release-ready Bun archives on
 
 ## Develop
 
+Run controller commands through `sh bootstrap/buildlib-tasks build.xsh` or the
+Make entry points. The controller, scripts and tests run on the pinned XSH
+runtime and Buildlib XSH modules; [docs/bootstrap.md](docs/bootstrap.md)
+describes the bootstrap locks and inputs.
+
 Cold-start order is `fetch`, `doctor`, `build`, `test`, `package`, `verify`:
 
 ```sh
@@ -32,12 +37,12 @@ The fetch ignores user and system Git configuration.
 and networking disabled on Linux. Every compile targets the fleet CPU floor
 (x86-64-v3 with ADX, AES-NI and PCLMULQDQ; Armv8-A with crypto; `apple-m1`):
 `patches/bun/cpu-floor.patch` sets it in Bun's driver in place of upstream's
-Nehalem x64 baseline, and `buildsys/cpufloor.py` holds it for the controller's
+Nehalem x64 baseline, and `scripts/product_lib.xsh` holds it for the controller's
 own compiles. `CACHE=off` (the default) compiles directly;
 `CACHE=kache` launches C/C++ compiles and wraps rustc with the pinned kache
 client against a checkout-local store.
 
-`make test CASE=<case>` runs one controller test module; `CASE=all` runs every
+`make test CASE=<case>` runs one native XSH test module; `CASE=all` runs every
 sealed test. Cases that build or run Bun:
 
 | Case | What it proves |
@@ -60,13 +65,13 @@ the extracted executable.
 
 - `ci` runs the sealed controller tests and `lint` runs `make lint` on every push and pull request.
 - `tip-check` runs daily and on demand. It resolves upstream Bun's tip with `update-tip` and computes the
-  candidate identity (`build.py candidate-id`: the digests of every lock file and patch). It skips a
+  candidate identity (`build.xsh candidate-id`: the digests of every lock file and patch). It skips a
   candidate that an earlier run already qualified. Otherwise it builds, qualifies, packages and verifies
   each target. A failed target uploads the candidate's locks and its logs as `failed-candidate-*`. Only a
   run where every target passes records the candidate as qualified.
 - `release` runs only on a manual dispatch of the default branch. After green CI it builds and verifies
-  each target, then assembles `dist/release` with `build.py assemble`. Every target re-qualifies the exact
-  assembled archive with `build.py verify --dist dist/release`. The workflow then publishes the archives,
+  each target, then assembles `dist/release` with `build.xsh assemble`. Every target re-qualifies the exact
+  assembled archive with `build.xsh verify --dist dist/release`. The workflow then publishes the archives,
   manifests and `SHA256SUMS` as the prerelease `release-<commit>` and checks the published checksums.
 
 The active plan and resume handoff live in [docs/roadmap.md](docs/roadmap.md).

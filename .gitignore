@@ -1,10 +1,6 @@
 build/
 dist/
 .work/
-__pycache__/
-*.pyc
 .DS_Store
 *.orig
 *.rej
-.venv/
-.ruff_cache/
