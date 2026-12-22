@@ -106,7 +106,7 @@ proc register(arch: Str, runtime: Path) -> Result[Unit, Error] {
 if args.len() != 1 {
   fail("usage: musl_runtime.xsh RUNTIME")
 }
-let runtime = Path(args[0]).resolve()?
+let runtime = path.absolute(Path(args[0]))?
 let arch = system.uname()?.machine
 match install(arch, runtime) {
   Ok(_) => {}
