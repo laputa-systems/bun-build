@@ -24,6 +24,7 @@ LLVM_TAG = "release-79a87118ebaa6b68726504cd2e65522c18da149d"
 GLUON_TAG = "release-eb585f078e592bcfb36e6d8190b9ba8365ff88a2"
 CMAKE_TAG = "release-973009dec3f690c9d41122d27c6e8f93ef7f7e70"
 GIT_TAG = "release-de7a318531a35ad7bca91afcb54b7963780eb931"
+CPYTHON_TAG = "release-fdb098969e501918275485685ef4298b4c9fb8e3"
 KACHE_REPOSITORY = "joshuarli/kache"
 KACHE_TAG = "release-1757c99e3ca8a3b1c0adda7d9cf1d9df11f9fb67"
 NINJA_TAG = "v1.13.2"
@@ -282,7 +283,7 @@ def read_source_facts(archive: Path) -> SourceFacts:
     except (json.JSONDecodeError, KeyError, TypeError, UnicodeDecodeError) as error:
         raise UpdateError(f"cannot parse Bun source facts: {error}") from error
     channel = re.search(r'^\s*channel\s*=\s*"([^"]+)"', rust_text, re.MULTILINE)
-    webkit = re.search(r'WEBKIT_VERSION\s*=\s*"([0-9a-f]{40})"', webkit_text)
+    webkit = re.search(r'WEBKIT_VERSION\s*=\s*"(?:autobuild-)?([0-9a-f]{40})"', webkit_text)
     nodejs = re.search(r'nodejs:\s*\{\s*version:\s*"([^"]+)"', spec_text)
     if not isinstance(version, str) or channel is None or webkit is None or nodejs is None:
         raise UpdateError("Bun source facts are incomplete")
@@ -470,9 +471,21 @@ def resolve_ninja(root: Path) -> tuple[list[dict[str, object]], dict[str, object
 
 def tool_document() -> dict[str, object]:
     entries: dict[str, object] = {}
-    for tool, tag in (("gluon", GLUON_TAG), ("llvm", LLVM_TAG), ("cmake", CMAKE_TAG), ("git", GIT_TAG)):
+    for tool, tag in (("gluon", GLUON_TAG), ("llvm", LLVM_TAG), ("cmake", CMAKE_TAG), ("git", GIT_TAG),
+                      ("cpython", CPYTHON_TAG)):
         entries[tool] = tools.lock_entry(tool, tag).as_dict()
     return {"schema": 1, "tools": entries}
+
+
+def locked_linux_headers(root: Path) -> list[dict[str, object]]:
+    """The kernel headers are pinned by hand, so an update carries the locked entries over."""
+    names = [f"linux-headers-{triple}" for triple in SUPPORTED_TRIPLES if triple.endswith("-linux-musl")]
+    document = json.loads((root / "sources.lock.json").read_text(encoding="utf-8"))
+    locked = {item["name"]: item for item in document["inputs"]}
+    missing = [name for name in names if name not in locked]
+    if missing:
+        raise UpdateError(f"sources.lock.json lacks {missing}")
+    return [locked[name] for name in names]
 
 
 def resolve_dependency_sources(root: Path, facts: SourceFacts) -> list[dict[str, object]]:
@@ -525,7 +538,7 @@ def build_documents(
         "laputa-buildlib", BUILDLIB_VERSION, BUILDLIB_URL, BUILDLIB_SHA256, BUILDLIB_SIZE, "build-tool",
         license="Apache-2.0", purpose="Shared lock, download, target and release helpers",
     )
-    dependency_entries = resolve_dependency_sources(root, facts)
+    dependency_entries = [*resolve_dependency_sources(root, facts), *locked_linux_headers(root)]
     inputs = [source_entry, buildlib_entry, *bootstrap_entries, *rust_entries, *kache_entries, *ninja_entries, *dependency_entries]
     inputs.sort(key=lambda item: str(item["name"]))
     sources = {"schema_version": 1, "inputs": inputs}
