@@ -25,7 +25,13 @@ from buildsys.lockmodel import (
     write_json_if_changed,
 )
 from buildsys.targets import SUPPORTED_TRIPLES
-from buildsys.update_tip import SourceFacts, parse_sums, read_source_facts
+from buildsys.update_tip import (
+    SourceFacts,
+    UpdateError,
+    locked_linux_headers,
+    parse_sums,
+    read_source_facts,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TRIPLE = "aarch64-apple-darwin"
@@ -115,13 +121,12 @@ class LockDocumentTest(unittest.TestCase):
 
 
 class ResolverUnitTest(unittest.TestCase):
-    def test_source_facts_read_pinned_files_from_github_archive_layout(self):
-        root = scratch(self)
-        archive = root / "bun.tar.gz"
+    def source_facts(self, webkit_version):
+        archive = scratch(self) / "bun.tar.gz"
         files = {
             "bun-deadbeef/package.json": b'{"version":"1.4.6"}',
             "bun-deadbeef/rust-toolchain.toml": b'[toolchain]\nchannel = "nightly-2026-11-14"\n',
-            "bun-deadbeef/scripts/build/deps/webkit.ts": b'export const WEBKIT_VERSION = "0a29185701b5388b499ea9112f5003a3549e3423";\n',
+            "bun-deadbeef/scripts/build/deps/webkit.ts": f'export const WEBKIT_VERSION = "{webkit_version}";\n'.encode(),
             "bun-deadbeef/scripts/build/ci-images/spec.ts": b'nodejs: {\n  version: "26.12.1",\n},\n',
         }
         with tarfile.open(archive, "w:gz") as tar:
@@ -129,10 +134,31 @@ class ResolverUnitTest(unittest.TestCase):
                 member = tarfile.TarInfo(name)
                 member.size = len(payload)
                 tar.addfile(member, io.BytesIO(payload))
+        return read_source_facts(archive)
+
+    def test_source_facts_read_pinned_files_from_github_archive_layout(self):
+        revision = "0a29185701b5388b499ea9112f5003a3549e3423"
+        for webkit_version in (revision, f"autobuild-{revision}"):
+            with self.subTest(webkit_version=webkit_version):
+                self.assertEqual(
+                    self.source_facts(webkit_version),
+                    SourceFacts("1.4.6", "nightly-2026-11-14", revision, "26.12.1"),
+                )
+
+    def test_source_facts_refuse_a_webkit_preview(self):
+        with self.assertRaisesRegex(UpdateError, "incomplete"):
+            self.source_facts("autobuild-preview-pr-123-0a291857")
+
+    def test_update_keeps_the_hand_pinned_linux_headers(self):
+        kept = locked_linux_headers(REPO_ROOT)
         self.assertEqual(
-            read_source_facts(archive),
-            SourceFacts("1.4.6", "nightly-2026-11-14", "0a29185701b5388b499ea9112f5003a3549e3423", "26.12.1"),
+            [item["name"] for item in kept],
+            [f"linux-headers-{triple}" for triple in SUPPORTED_TRIPLES if triple.endswith("-linux-musl")],
         )
+        root = scratch(self)
+        (root / "sources.lock.json").write_text('{"schema_version": 1, "inputs": []}', encoding="utf-8")
+        with self.assertRaisesRegex(UpdateError, "linux-headers"):
+            locked_linux_headers(root)
 
     def test_parse_sums_requires_sha256_lines(self):
         self.assertEqual(parse_sums(f"{'a' * 64}  asset.zip\n"), {"asset.zip": "a" * 64})
