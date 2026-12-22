@@ -257,7 +257,7 @@
       "role": "toolchain",
       "sha256": "d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a",
       "size": 1082499,
-      "url": "https://musl.libc.org/releases/musl-1.2.6.tar.gz",
+      "url": "https://distfiles.alpinelinux.org/distfiles/v3.24/musl-1.2.6.tar.gz",
       "version": "1.2.6"
     },
     {

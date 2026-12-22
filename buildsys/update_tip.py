@@ -499,7 +499,7 @@ def resolve_dependency_sources(root: Path, facts: SourceFacts) -> list[dict[str,
             repository=repository, commit=commit,
             purpose="Verified upstream dependency source archive for the pinned Bun build",
         ))
-    musl_url = "https://musl.libc.org/releases/musl-1.2.6.tar.gz"
+    musl_url = "https://distfiles.alpinelinux.org/distfiles/v3.24/musl-1.2.6.tar.gz"
     musl_sha256, musl_size = verified_archive_metadata(root, "musl", musl_url)
     entries.append(input_entry(
         "musl", "1.2.6", musl_url, musl_sha256, musl_size, "toolchain", None,
