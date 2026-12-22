@@ -41,7 +41,7 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           default_branch=$(gh api "repos/$REPOSITORY" --jq '.default_branch')
-          sh bootstrap/buildlib-run -- build.py release-preflight --event "$EVENT_NAME" --ref "$REF" --default-branch "$default_branch"
+          sh bootstrap/buildlib-tasks build.xsh release-preflight --event "$EVENT_NAME" --ref "$REF" --default-branch "$default_branch"
           echo "default_branch=$default_branch" >> "$GITHUB_OUTPUT"
       - name: Require green CI for this commit
         env:
@@ -114,7 +114,7 @@ jobs:
           for target in aarch64-apple-darwin x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
             mv "dist/dist-$target" "dist/$target"
           done
-          sh bootstrap/buildlib-run -- build.py assemble
+          sh bootstrap/buildlib-tasks build.xsh assemble
           (cd dist/release && sha256sum -c SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -156,7 +156,7 @@ jobs:
         run: |
           mkdir -p "$TMPDIR"
           make fetch TARGET="$TARGET"
-          sh bootstrap/buildlib-run -- build.py verify --target "$TARGET" --dist dist/release
+          sh bootstrap/buildlib-tasks build.xsh verify --target "$TARGET" --dist dist/release
 
   release:
     name: Create pre-release
@@ -187,7 +187,7 @@ jobs:
         run: |
           default_branch=$(gh api "repos/$REPOSITORY" --jq '.default_branch')
           test "$default_branch" = "$DEFAULT_BRANCH"
-          sh bootstrap/buildlib-run -- build.py release-preflight --event "$EVENT_NAME" --ref "$REF" --default-branch "$default_branch"
+          sh bootstrap/buildlib-tasks build.xsh release-preflight --event "$EVENT_NAME" --ref "$REF" --default-branch "$default_branch"
           if response=$(gh api "repos/$REPOSITORY/git/ref/tags/$RELEASE_TAG" 2>&1); then
             echo "Release publication rejected: tag $RELEASE_TAG already exists; inspect it before proceeding" >&2
             exit 1

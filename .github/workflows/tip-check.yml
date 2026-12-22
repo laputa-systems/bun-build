@@ -45,7 +45,7 @@ jobs:
           make update-tip
       - name: Compute the candidate identity
         id: identity
-        run: echo "candidate=$(sh bootstrap/buildlib-run -- build.py candidate-id)" >> "$GITHUB_OUTPUT"
+        run: echo "candidate=$(sh bootstrap/buildlib-tasks build.xsh candidate-id)" >> "$GITHUB_OUTPUT"
       - name: Look up an earlier qualification of this candidate
         id: marker
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -98,7 +98,7 @@ jobs:
       - name: Confirm the candidate identity
         env:
           CANDIDATE: ${{ needs.resolve.outputs.candidate }}
-        run: test "$(sh bootstrap/buildlib-run -- build.py candidate-id)" = "$CANDIDATE"
+        run: test "$(sh bootstrap/buildlib-tasks build.xsh candidate-id)" = "$CANDIDATE"
       - uses: ./.github/actions/build-target
         with:
           target: ${{ matrix.target }}

@@ -1,6 +1,6 @@
 name: Prepare the musl host
 description: >-
-  Install the musl loader the buildlib Python shim runs on, and the musl C++
+  Install the musl loader the pinned XSH bootstrap runs on, and the musl C++
   runtime that upstream's musl bootstrap Bun links dynamically.
 
 runs:
@@ -17,6 +17,9 @@ runs:
       if: runner.os == 'Linux'
       shell: bash -euo pipefail {0}
       env:
-        SCRIPT: ${{ github.action_path }}/musl_runtime.py
+        SCRIPT: ${{ github.action_path }}/musl_runtime.xsh
         RUNTIME: ${{ runner.temp }}/musl-runtime
-      run: sh bootstrap/buildlib-run -- -P -s "$SCRIPT" "$RUNTIME"
+        TMPDIR: ${{ runner.temp }}/musl-runtime-tmp
+      run: |
+        mkdir -p "$TMPDIR"
+        sh bootstrap/buildlib-tasks "$SCRIPT" "$RUNTIME"

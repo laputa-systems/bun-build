@@ -19,14 +19,17 @@ make test CASE=locks
 make clean
 ```
 
-Run controller commands through `sh bootstrap/buildlib-run --` or the Make
-entry points. Scratch and worktrees live under `.work/`; never use `/tmp` for
-large build state.
+Run controller commands through `sh bootstrap/buildlib-tasks build.xsh` or the
+Make entry points. Scratch and worktrees live under `.work/`; never use `/tmp`
+for large build state.
 
 ## Invariants
 
-- `laputa-buildlib` is pinned to one version in `pyproject.toml`, `uv.lock`,
-  `sources.lock.json`, and `bootstrap/python.lock`.
+- The controller runs on the pinned XSH runtime and Buildlib XSH modules. The
+  runtime, module archive and module digests are pinned together in
+  `bootstrap/buildlib-tasks.lock`, and `bootstrap/xsht-runtime.lock` pins the
+  matching test runner; both name the same XSH revision. Import modules from
+  the extracted, digest-checked cache and never vendor them.
 - Lock files carry integer `schema_version` 1. `sources.lock.json` records
   downloaded inputs; `bootstrap.lock.json` records the resolved upstream,
   bootstrap, Rust, and producer identities; `.github/tools.lock.json` records

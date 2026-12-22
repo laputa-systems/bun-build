@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+buildlib_program=xsht
+[ -z "${TMPDIR-}" ] || mkdir -p -- "$TMPDIR"
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+# shellcheck source=buildlib-tasks
+. "$here/buildlib-tasks"
+select_target
+parse_lock "$here/buildlib-tasks.lock"
+[ -n "$runtime_url" ] || fail "no XSH runtime pinned for $target"
+select_cache
+acquire_runtime "$cache" 1
+ensure_library "$cache"
+library=$library_product
+parse_lock "$here/xsht-runtime.lock"
+[ -n "$runtime_url" ] || fail "no xsht runtime pinned for $target"
+acquire_runtime "$cache/xsht" 1
+XSH_MODULE_PATH=$library
+export XSH_MODULE_PATH
+exec "$runtime_product" "$@"
