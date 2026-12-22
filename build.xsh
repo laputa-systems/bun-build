@@ -463,6 +463,11 @@ proc cmd_controller_test(case_name: Str?) -> Result[Unit, Error] {
     }
     filter = f"tests/{stem}_test.xsh"
   }
+  if selected in ["all", "ninja"] {
+    let configured = env.get_or("TARGET", "")?
+    let triple = resolve_target(if configured == "" { null } else { configured })?
+    let _ = toolchain_lib.prepare_ninja(repo_root, triple, toolchain_lib.input_paths(repo_root, triple)?)?
+  }
   run_xsht_filter(filter)
 }
 

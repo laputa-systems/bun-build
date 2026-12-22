@@ -507,7 +507,7 @@ test bun_driver_propagates_executor_and_process_group_interrupts { |ctx|
   for entry in entries {
     if entry.kind == .File {
       let pieces = entry.path.display().split(separator: "/")
-      if pieces.len() == 3 and pieces[2] == "scripts/build.ts" {
+      if pieces.len() == 3 and entry.path.display().ends_with("/scripts/build.ts") {
         member = entry.path
       }
     }
@@ -547,7 +547,7 @@ test bun_driver_propagates_executor_and_process_group_interrupts { |ctx|
     for item in [{name: "oracle", executable: setup.oracle}, {name: "gluon", executable: setup.gluon}] {
       let directory = support.scratch(ctx, f"{mode}-{item.name}")?
       (directory / "build.ninja").write(
-        "rule interrupted\n  command = sh interrupt.sh\nbuild result: interrupted\ndefault result\n")?
+        "rule interrupted\n  command = exec sh interrupt.sh\nbuild result: interrupted\ndefault result\n")?
       (directory / "interrupt.sh").write(interrupt_script(kill_line))?
       (directory / "driver.ts").write(
         "import { spawnSync } from 'node:child_process';\n"
