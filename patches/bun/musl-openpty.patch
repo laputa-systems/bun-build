@@ -1,0 +1,33 @@
+--- a/src/runtime/api/bun/Terminal.rs
++++ b/src/runtime/api/bun/Terminal.rs
+@@ -685,7 +685,7 @@ pub(crate) type OpenPtyFn = unsafe extern "C" fn(
+ ) -> c_int;
+ 
+ /// Dynamic loading of openpty on Linux (it's in libutil which may not be linked)
+-#[cfg(any(target_os = "linux", target_os = "android"))]
++#[cfg(all(any(target_os = "linux", target_os = "android"), not(target_env = "musl")))]
+ mod lib_util {
+     use super::*;
+     use bun_core::{ZStr, zstr};
+@@ -717,9 +717,9 @@ mod lib_util {
+ #[inline(never)]
+ fn get_open_pty_fn() -> Option<OpenPtyFn> {
+     bun_removable_features::removable_definition!(Terminal, get_open_pty_fn);
+-    // openpty is linked directly on macOS (libc) and FreeBSD (libutil, see
+-    // scripts/build/bun.ts).
+-    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
++    // openpty is linked directly on macOS and musl (libc) and FreeBSD (libutil,
++    // see scripts/build/bun.ts). A static musl executable cannot dlopen.
++    #[cfg(any(target_os = "macos", target_os = "freebsd", target_env = "musl"))]
+     {
+         // Declared locally (not via the `libc` crate) so the `OpenPtyFn`
+         // type unifies with the Linux dlsym path.
+@@ -740,7 +740,7 @@ fn get_open_pty_fn() -> Option<OpenPtyFn> {
+ 
+     // On Linux, openpty is in libutil, which may not be linked
+     // Load it dynamically via dlopen
+-    #[cfg(any(target_os = "linux", target_os = "android"))]
++    #[cfg(all(any(target_os = "linux", target_os = "android"), not(target_env = "musl")))]
+     {
+         return lib_util::get_open_pty();
+     }

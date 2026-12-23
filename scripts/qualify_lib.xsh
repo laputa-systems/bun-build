@@ -69,6 +69,7 @@ export proc functional_checks(upstream_version: Str, revision: Str, triple: Str)
     simple_check("dns", [bun, "dns.ts"], "dns 127.0.0.1"),
     simple_check("worker", [bun, "worker.ts"], "worker 42"),
     simple_check("subprocess", [bun, "subprocess.ts"], "subprocess child 0"),
+    simple_check("terminal", [bun, "terminal.ts"], "terminal tty 80x24"),
     simple_check("filesystem", [bun, "fs.ts"], "fs ok"),
     simple_check("sqlite", [bun, "sqlite.ts"], "sqlite ok"),
     simple_check("intl", [bun, "intl.ts"], "intl ok"),

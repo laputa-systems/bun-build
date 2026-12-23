@@ -56,7 +56,7 @@ sealed test. Cases that build or run Bun:
 
 The Darwin release archive contains the stripped executable and license. Its build omits the separate dSYM debug bundle.
 
-The fully static Linux build supports built-in modules. Loading shared libraries through Bun FFI or native Node addons is unsupported on Linux. Darwin qualification exercises both interfaces.
+The fully static Linux build supports built-in modules. `patches/bun/musl-openpty.patch` links `openpty` from musl, because upstream finds it with `dlopen`, which a static executable cannot use; without it `Bun.Terminal` reports "PTY not supported on this platform". Drop the patch when upstream links `openpty` directly on musl. Loading shared libraries through Bun FFI or native Node addons is unsupported on Linux. Darwin qualification exercises both interfaces.
 
 `verify` extracts the packaged archive and runs the same qualification suite on
 the extracted executable.
