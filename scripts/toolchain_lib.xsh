@@ -194,6 +194,7 @@ export proc prepare_rust(root: Path, triple: Str, inputs: Map[Path]) -> Result[P
   let digest = hash.sha256(bytes.from_text(identity)).hex()[0..16]
   let destination = root / ".work" / "toolchain" / "rust" / triple / digest
   if prepare_target(destination, identity, "toolchain")? {
+    install_host_unwinder(destination, triple)?
     return Ok(destination)
   }
   destination.mkdir(parents: true)?
@@ -223,8 +224,20 @@ export proc prepare_rust(root: Path, triple: Str, inputs: Map[Path]) -> Result[P
       return Err(error.failure(f"merged Rust toolchain lacks {relative}"))
     }
   }
+  install_host_unwinder(destination, triple)?
   write_stamp(destination, identity)?
   Ok(destination)
+}
+
+# Resolve the `-lgcc_s` that rustc passes when it links a proc macro on a musl host.
+# glibc hosts have no musl libgcc_s, so the name maps to the owned LLVM's static libunwind.
+proc install_host_unwinder(rust: Path, triple: Str) -> Result[Unit, Error] {
+  if !triple.ends_with("linux-musl") {
+    return Ok()
+  }
+  let library = rust / "lib" / "rustlib" / triple / "lib" / "libgcc_s.so"
+  write_if_changed(library, bytes.from_text("INPUT(-lunwind)\n"))?
+  Ok()
 }
 
 ## Prepare the bootstrap Bun executable.
@@ -875,6 +888,27 @@ proc compile_probe(cc: Str, source: Path, output: Path, flags: List[Str], env: M
   Ok()
 }
 
+proc probe_proc_macro(rustc: Path, linker: Str, work: Path, env: Map[Bytes]) -> Result[Unit, Error] {
+  let host = work / "proc-macro"
+  host.mkdir(parents: true)?
+  let macro_source = host / "probe_macro.rs"
+  macro_source.write(
+    "extern crate proc_macro;\nuse proc_macro::TokenStream;\n#[proc_macro]\n"
+    + "pub fn unwound(_: TokenStream) -> TokenStream {\n"
+    + "    std::panic::catch_unwind(|| panic!(\"probe\")).is_err().to_string().parse().unwrap()\n}\n")?
+  let user_source = host / "probe_user.rs"
+  user_source.write("const _: () = assert!(probe_macro::unwound!());\nfn main() {}\n")?
+  let _ = run_ok([
+    rustc, "--edition=2024", "--crate-type", "proc-macro", "-C", "prefer-dynamic",
+    "-C", f"linker={linker}", "--out-dir", host, macro_source,
+  ], env: env)?
+  let _ = run_ok([
+    rustc, "--edition=2024", "--emit=metadata", "-L", host, "--extern", "probe_macro",
+    "--out-dir", host, user_source,
+  ], env: env)?
+  Ok()
+}
+
 ## Read the ELF interpreter of a binary, or null when it has none.
 export proc elf_interpreter(binary: Path) -> Str? {
   let data = match binary.read_bytes() {
@@ -1119,6 +1153,7 @@ export proc run_native_probes(
   if rust_run != "rust-ok" {
     return Err(error.failure(f"Rust probe printed {rust_run}"))
   }
+  probe_proc_macro(rustc, cxx, work, rust_env)?
   let stderr_text = rust_log.stderr.decode_lossy()
   var stderr_tail = stderr_text
   if stderr_text.byte_len() > 2000 {
@@ -1146,6 +1181,7 @@ export proc run_native_probes(
   rust_facts = rust_facts.set("build_stderr_tail", stderr_tail)
   rust_facts = rust_facts.set("binary", rust_binary.display())
   report = report.set("rust", rust_facts)
+  report = report.set("proc_macro", "unwound")
   if sysroot != null {
     let linux_source = work / "linux-probe.c"
     linux_source.write(
