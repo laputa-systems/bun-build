@@ -388,6 +388,7 @@ export proc build_environment(
   darwin_sdk_override: Str? = null,
 ) -> Result[Map[Bytes], Error] {
   let language = prepared.language
+  let revision = upstream_revision(root)?
   var env = process_lib.current_environment()?
   let rust_bin = (language.rust / "bin").display()
   var controlled_path = [
@@ -406,7 +407,10 @@ export proc build_environment(
   env = process_lib.environment_set(env, "BUN_TOOLCHAIN_CARGO", (language.rust / "bin" / "cargo").display())
   env = process_lib.environment_set(env, "BUN_BUILD_NINJA", (prepared.gluon_bin / "ninja").display())
   env = process_lib.environment_set(env, "BUN_BUILD_CCACHE", "off")
-  env = process_lib.environment_set(env, "GIT_SHA", upstream_revision(root)?)
+  # Bun takes the first of these as its own commit, and hosted CI sets the first two to this repository's.
+  for name in ["BUILDKITE_COMMIT", "GITHUB_SHA", "GIT_SHA"] {
+    env = process_lib.environment_set(env, name, revision)
+  }
   env = process_lib.environment_set(env, "BUN_WEBKIT_PATH", prepared.webkit.display())
   env = process_lib.environment_set(env, "BUN_BUILD_CACHE_DIR", prepared.cache_dir.display())
   env = process_lib.environment_set(env, "BUN_INSTALL_CACHE_DIR", language.bun_install_cache.display())

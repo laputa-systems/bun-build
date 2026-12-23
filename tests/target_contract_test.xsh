@@ -241,8 +241,8 @@ test bun_driver_builds_at_the_fleet_cpu_floor {
   assert has_canary
 }
 
-test darwin_builds_against_the_pinned_deployment_target { |ctx|
-  let root = support.scratch(ctx, "darwin-env")?
+proc darwin_environment(ctx: TestContext, name: Str) -> Result[Map[Bytes], Error] {
+  let root = support.scratch(ctx, name)?
   var upstream: Map[Any] = {}
   upstream = upstream.set("revision", support.repeated("0", 40))
   var bootstrap: Map[Any] = {}
@@ -261,8 +261,19 @@ test darwin_builds_against_the_pinned_deployment_target { |ctx|
     build_dir: Path("/build"), cache: "off", kache: null, cache_dir: Path("/cache"),
     nodejs_headers: Path("/cache"), icu: null,
   )
-  let env = bunbuild_lib.build_environment(prepared, "aarch64-apple-darwin", root, "/sdk")?
+  bunbuild_lib.build_environment(prepared, "aarch64-apple-darwin", root, "/sdk")
+}
+
+test darwin_builds_against_the_pinned_deployment_target { |ctx|
+  let env = darwin_environment(ctx, "darwin-env")?
   assert wrapping_prefix(env, "SDKROOT") == "/sdk"
   assert wrapping_prefix(env, "BUN_BUILD_SEPARATE_DSYM") == "off"
   assert wrapping_prefix(env, "MACOSX_DEPLOYMENT_TARGET") == "13.0"
+}
+
+test the_build_reports_the_pinned_bun_commit_on_every_ci_host { |ctx|
+  let env = darwin_environment(ctx, "revision-env")?
+  for name in ["BUILDKITE_COMMIT", "GITHUB_SHA", "GIT_SHA"] {
+    assert wrapping_prefix(env, name) == support.repeated("0", 40), name
+  }
 }
