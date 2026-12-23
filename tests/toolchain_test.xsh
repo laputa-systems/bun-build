@@ -33,6 +33,14 @@ test vendored_source_identity_matches_upstream_algorithm {
     != toolchain_lib.vendored_source_identity(other, ["b"])?
 }
 
+test a_downloaded_tool_becomes_executable_and_keeps_its_other_bits { |ctx|
+  let tool = support.scratch(ctx, "ensure-executable")? / "tool"
+  tool.write("payload")?
+  tool.chmod(0o640)?
+  common.ensure_executable(tool)?
+  assert fs.stat(tool)?.mode.bit_and(0o7777) == 0o740
+}
+
 test webkit_revision_rejects_invalid_shape { |ctx|
   let root = support.scratch(ctx, "webkit-revision")?
   var upstream: Map[Any] = {}
