@@ -80,7 +80,7 @@ export proc is_dir(path: Path) -> Bool {
 
 ## Make `path` executable while preserving its other permission bits.
 export proc ensure_executable(path: Path) -> Result[Unit, Error] {
-  let mode = fs.stat(path)?.mode
+  let mode = fs.stat(path)?.mode.bit_and(0o7777)
   path.chmod(mode.bit_or(0o100))? when mode.bit_and(0o100) == 0
   Ok()
 }
