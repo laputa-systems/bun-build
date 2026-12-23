@@ -7,8 +7,10 @@ use support
 use toolchain_lib
 use webkit_lib
 
+let KACHE_TRIPLE = "x86_64-unknown-linux-musl"
+
 proc make_tarball(archive: Path, root: Path, entries: List[Str]) -> Result[Unit, Error] {
-  var mut_command: List[Any] = ["tar", "-czf", archive, "-C", root]
+  var mut_command: List[Any] = ["tar", "-caf", archive, "-C", root]
   for entry in entries {
     mut_command += [entry]
   }
@@ -217,5 +219,47 @@ test install_linux_headers_rejects_an_archive_without_kernel_headers { |ctx|
   match toolchain_lib.install_linux_headers(archive, root / "sysroot") {
     Ok(_) => test.fail("an archive without kernel headers was accepted")
     Err(failure) => assert "linux/fs.h" in failure.message, failure.message
+  }
+}
+
+proc kache_archive(root: Path, layout: Str, product: Str, members: List[Str]) -> Result[Path, Error] {
+  let payload = root / layout / f"{product}-payload"
+  payload.mkdir(parents: true)?
+  for member in members {
+    let path = payload / member
+    path.write(f"{layout} {member}\n")?
+    path.chmod(if member.starts_with("kache") and !member.ends_with(".json") { 0o755 } else { 0o644 })?
+  }
+  let archive = root / layout / f"{product}-{KACHE_TRIPLE}-static.tar.xz"
+  make_tarball(archive, payload, members)?
+  Ok(archive)
+}
+
+test prepare_kache_selects_the_member_named_after_the_archive { |ctx|
+  let root = support.scratch(ctx, "kache-layouts")?
+  for layout in ["binary-only", "with-notices"] {
+    var inputs: Map[Path] = {}
+    for product in ["kache", "kache-engine"] {
+      let name = f"{product}-{KACHE_TRIPLE}-static"
+      let notices = if layout == "with-notices" { ["LICENSE", "THIRD-PARTY-NOTICES.txt", f"{name}.spdx.json"] } else { [] }
+      inputs = inputs.set(f"{product}-{KACHE_TRIPLE}", kache_archive(root, layout, product, [name] + notices)?)
+    }
+    let prepared = toolchain_lib.prepare_kache(root, KACHE_TRIPLE, inputs)?
+    for product in ["kache", "kache-engine"] {
+      let executable = prepared.get(product)?
+      assert executable.name() == product
+      assert executable.read_text()? == f"{layout} {product}-{KACHE_TRIPLE}-static\n"
+    }
+  }
+}
+
+test prepare_kache_refuses_an_archive_without_its_named_member { |ctx|
+  let root = support.scratch(ctx, "kache-missing-member")?
+  let archive = kache_archive(root, "misnamed", "kache", ["kache-other"])?
+  var inputs: Map[Path] = {}
+  inputs = inputs.set(f"kache-{KACHE_TRIPLE}", archive)
+  match toolchain_lib.prepare_kache(root, KACHE_TRIPLE, inputs) {
+    Ok(_) => test.fail("an archive without its named member was accepted")
+    Err(failure) => assert f"kache archive has no member kache-{KACHE_TRIPLE}-static" in failure.message
   }
 }

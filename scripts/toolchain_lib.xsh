@@ -365,21 +365,11 @@ export proc prepare_kache(root: Path, triple: Str, inputs: Map[Path]) -> Result[
     let destination = root / ".work" / "toolchain" / product / triple / identity[0..16]
     if !prepare_target(destination, identity, "toolchain")? {
       extract_tar(archive, destination)?
-      let executable = destination / product
-      if !common.is_file(executable) {
-        var files: List[Path] = []
-        for child in fs.children(destination)? |> collect() {
-          if child.kind == "file" {
-            files += [child.path]
-          }
-        }
-        if files.len() == 1 {
-          files[0].rename(to: executable, overwrite: true)?
-        }
+      let member = common.drop_suffix(archive.name(), ".tar.xz")
+      if !common.is_file(destination / member) {
+        return Err(error.failure(f"{product} archive has no member {member}: {archive}"))
       }
-      if !common.is_file(executable) {
-        return Err(error.failure(f"{product} archive has no executable payload: {archive}"))
-      }
+      (destination / member).rename(to: destination / product, overwrite: true)?
       write_stamp(destination, identity)?
     }
     let executable = destination / product
