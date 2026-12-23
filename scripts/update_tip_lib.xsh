@@ -10,7 +10,7 @@ use tool_lock
 # The upstream Bun repository and the pinned producer releases.
 const BUN_REPOSITORY = "oven-sh/bun"
 const LLVM_TAG = "release-79a87118ebaa6b68726504cd2e65522c18da149d"
-const GLUON_TAG = "release-eb585f078e592bcfb36e6d8190b9ba8365ff88a2"
+const GLUON_TAG = "release-283e24e63dc2401cca307e4e0f96b8c7343e3b8b"
 const CMAKE_TAG = "release-973009dec3f690c9d41122d27c6e8f93ef7f7e70"
 const GIT_TAG = "release-de7a318531a35ad7bca91afcb54b7963780eb931"
 const KACHE_REPOSITORY = "joshuarli/kache"
