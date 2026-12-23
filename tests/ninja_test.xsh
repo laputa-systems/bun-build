@@ -177,11 +177,42 @@ proc write_incremental_fixture(directory: Path) -> Result[Unit, Error] {
 proc interrupt_script(kill_command: Str) -> Str {
   "#!/bin/sh\n"
     + "if [ ! -e started ]; then\n"
+    + "  printf '%s' \"$$\" > command.pid\n"
     + "  printf started > started\n"
     + f"  {kill_command}\n"
     + "  while :; do sleep 1; done\n"
     + "fi\n"
     + "printf complete > result\n"
+}
+
+proc running_command(directory: Path) -> Result[Int?, Error] {
+  let recorded = directory / "command.pid"
+  return Ok(null) when !recorded.exists()?
+  let pid = recorded.read_text()?.parse_int()?
+  match process.kill(pid, signal: "0") {
+    Err(failure) if failure.errno == 3 => Ok(null)
+    Err(failure) => Err(failure)
+    Ok(_) => Ok(pid)
+  }
+}
+
+proc kill_command(directory: Path) -> Result[Unit, Error] {
+  if let pid = running_command(directory)? {
+    process.kill(pid, signal: "KILL")?
+  }
+  Ok(())
+}
+
+proc assert_command_stopped(directory: Path, executor: Str) -> Result[Unit, Error] {
+  assert (directory / "command.pid").exists()?, f"{executor}: the command did not record its process"
+  for _ in range(50) {
+    if running_command(directory)? == null {
+      (directory / "command.pid").remove()?
+      return Ok(())
+    }
+    time.sleep(100ms)?
+  }
+  test.fail(f"{executor}: the command outlived the interrupted build")
 }
 
 proc assert_validation_parity(oracle: Path, gluon: Path, oracle_dir: Path, gluon_dir: Path) -> Result[Unit, Error] {
@@ -457,8 +488,10 @@ test interrupted_build_resumes_like_oracle { |ctx|
       + "build result: interrupted\n"
       + "default result\n")?
     (directory / "interrupt.sh").write(interrupt_script(r"""kill -INT "$PPID" """))?
+    defer { kill_command(directory)? }
     let interrupted = run_isolated([item.executable], directory)?
     assert interrupted.code != 0, interrupted.stdout + interrupted.stderr
+    assert_command_stopped(directory, item.name)?
     assert !((directory / "result").exists() ?? false)
     let resumed = run_ninja(item.executable, directory, [])?
     assert resumed.code == 0, resumed.stdout + resumed.stderr
@@ -532,8 +565,10 @@ test bun_driver_propagates_executor_and_process_group_interrupts { |ctx|
         + f"function finish() {{ {branch} }}\n"
         + "finish();\n")?
       let argv: List[Any] = [bun, "driver.ts", item.executable]
+      defer { kill_command(directory)? }
       let interrupted = run_isolated(argv, directory)?
       assert interrupted.code == 130, interrupted.stdout + interrupted.stderr
+      assert_command_stopped(directory, f"{mode}: {item.name}")?
       assert !((directory / "result").exists() ?? false)
       let resumed = run_isolated(argv, directory)?
       assert resumed.code == 0, resumed.stdout + resumed.stderr

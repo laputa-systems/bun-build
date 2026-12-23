@@ -26,7 +26,7 @@
   },
   "producers": {
     "gluon": {
-      "tag": "release-c1e2f8a9a2ddee776e41b3e2e308a8b1b61f54c0"
+      "tag": "release-283e24e63dc2401cca307e4e0f96b8c7343e3b8b"
     },
     "kache": {
       "assets": {
