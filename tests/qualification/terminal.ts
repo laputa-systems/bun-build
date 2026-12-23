@@ -12,6 +12,7 @@ const child = Bun.spawn([process.execPath, "-e", script], {
     },
   },
 });
+const code = await child.exited;
+if (code !== 0) throw new Error(`terminal child exited ${code}: ${output}`);
 console.log(`terminal ${await line}`);
-await child.exited;
-child.terminal?.close();
+child.terminal!.close();
