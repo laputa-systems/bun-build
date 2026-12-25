@@ -413,7 +413,7 @@ export proc prepare_kache(root: Path, triple: Str, inputs: Map[Path]) -> Result[
 }
 
 ## The Bun source patches applied in order.
-export const BUN_PATCHES: List[Str] = ["controlled-ninja.patch", "cpu-floor.patch", "musl-openpty.patch"]
+export const BUN_PATCHES: List[Str] = ["controlled-ninja.patch", "cpu-floor.patch", "musl-openpty.patch", "owned-tool-help.patch"]
 
 ## Extract and patch the pinned Bun source tree.
 export proc prepare_bun_source(root: Path, triple: Str, inputs: Map[Path]) -> Result[Path, Error] {

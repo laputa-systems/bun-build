@@ -51,6 +51,7 @@ export proc functional_checks(upstream_version: Str, revision: Str, triple: Str)
   var checks: List[Check] = [
     simple_check("version", [bun, "--version"], upstream_version),
     simple_check("revision", [bun, "--revision"], f"{upstream_version}+{revision[0..9]}"),
+    simple_check("maintainer", [bun, "maintainer.ts"], "maintainer ok"),
     simple_check("javascript", [bun, "-e", "console.log(6 * 7)"], "42"),
     simple_check("typescript", [bun, "-e", "const x: number = 21; console.log(x * 2)"], "42"),
     simple_check("imports", [bun, "imports.ts"], "imports esm cjs json"),
