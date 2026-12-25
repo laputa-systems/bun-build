@@ -58,6 +58,8 @@ The Darwin release archive contains the stripped executable and license. Its bui
 
 The fully static Linux build supports built-in modules. `patches/bun/musl-openpty.patch` links `openpty` from musl, because upstream finds it with `dlopen`, which a static executable cannot use; without it `Bun.Terminal` reports "PTY not supported on this platform". Drop the patch when upstream links `openpty` directly on musl. Loading shared libraries through Bun FFI or native Node addons is unsupported on Linux. Darwin qualification exercises both interfaces.
 
+`patches/bun/owned-tool-help.patch` ends `bun --help` with the maintainer footer, and adds it to `--version` and `--revision` when stdout is a terminal. Redirected version output stays one line.
+
 `verify` extracts the packaged archive and runs the same qualification suite on
 the extracted executable.
 
