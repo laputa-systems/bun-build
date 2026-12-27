@@ -2,6 +2,7 @@
 
 use common
 use hashing
+use inventory_lib
 use locks
 use process_lib
 use targets
@@ -30,16 +31,6 @@ const NINJA_ASSETS: Map[Str] = {
 }
 const KACHE_PRODUCTS = ["kache", "kache-engine"]
 const RUST_PACKAGES = ["rustc", "cargo", "rust-std"]
-const DEPENDENCY_SOURCES = [
-  {name: "dep-boringssl", repository: "oven-sh/boringssl", commit: "fe703e9faa3bfd22b04eb192066856557b7e015c"},
-  {name: "dep-highway", repository: "google/highway", commit: "2607d3b5b0113992fe84d3848859eae13b3b52c1"},
-  {name: "dep-lolhtml", repository: "oven-sh/lol-html", commit: "725ce499aa9b71e38b7a2d0a9fbb6d7294a4079e"},
-  {name: "dep-lsqpack", repository: "litespeedtech/ls-qpack", commit: "91567706c41c0d97ab8dc576873ecd472d7869fa"},
-  {name: "dep-lsquic", repository: "litespeedtech/lsquic", commit: "f52c00172e04f9b889ab9e28d21e5d1805133cfb"},
-  {name: "dep-mimalloc", repository: "oven-sh/mimalloc", commit: "5945551d9ea1e3c83dbf5b198b00a3ec51aee395"},
-  {name: "dep-rust-argon2", repository: "sru-systems/rust-argon2", commit: "ed81866f163f0c7026aa6fd8388adf37242eb32a"},
-  {name: "dep-tinycc", repository: "oven-sh/tinycc", commit: "05f0fafaa3be31e31d7b4b5c17dc60f62c991171"},
-]
 
 type Header = {name: Str, value: Str}
 type HeadRef = {branch: Str, revision: Str}
@@ -768,11 +759,12 @@ export proc locked_linux_headers(root: Path) -> Result[List[Map[Any]], Error] {
 
 proc resolve_dependency_sources(root: Path, facts: SourceFacts) -> Result[List[Map[Any]], Error] {
   var entries: List[Map[Any]] = []
-  for source in DEPENDENCY_SOURCES {
+  for source in inventory_lib.NATIVE_DEPENDENCIES {
+    let name = f"dep-{source.name}"
     let url = f"https://github.com/{source.repository}/archive/{source.commit}.tar.gz"
-    let metadata = verified_archive_metadata(root, source.name, url)?
+    let metadata = verified_archive_metadata(root, name, url)?
     let version = source.commit[0..12]
-    let entry = input_entry(source.name, version, url, metadata.sha256, metadata.size, "dependency", null)
+    let entry = input_entry(name, version, url, metadata.sha256, metadata.size, "dependency", null)
     var with_extras = entry
     with_extras = with_extras.set("repository", source.repository)
     with_extras = with_extras.set("commit", source.commit)

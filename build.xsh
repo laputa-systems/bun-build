@@ -352,6 +352,8 @@ proc cmd_assemble(triples_text: Str?) -> Result[Unit, Error] {
       }
       triples += [target.triple]
     }
+  } else if product_lib.portable_profile()? {
+    triples += ["x86_64-unknown-linux-musl"]
   } else {
     for triple in targets.TRIPLES {
       triples += [triple]

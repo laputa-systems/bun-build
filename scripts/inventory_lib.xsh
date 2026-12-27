@@ -9,15 +9,27 @@ export type NativeDependency = {name: Str, repository: Str, commit: Str, build: 
 ## The native dependencies the pinned Bun source builds.
 export const NATIVE_DEPENDENCIES: List[NativeDependency] = [
   NativeDependency(name: "boringssl", repository: "oven-sh/boringssl",
-    commit: "fe703e9faa3bfd22b04eb192066856557b7e015c", build: "direct", patches: []),
+    commit: "3b0ec9f1c48faf732ff266a876053a503da3cb2d", build: "direct", patches: [
+      "patches/boringssl/ip-name-constraints.patch",
+      "patches/boringssl/credentials-inherit-sigalgs.patch",
+      "patches/boringssl/record-buffer-allocator.patch",
+      "patches/boringssl/psk-cipher-aliases.patch",
+    ]),
   NativeDependency(name: "highway", repository: "google/highway",
     commit: "2607d3b5b0113992fe84d3848859eae13b3b52c1", build: "direct",
-    patches: ["patches/highway/silence-warnings.patch", "patches/highway/sve2-requires-sve.patch"]),
+    patches: [
+      "patches/highway/silence-warnings.patch",
+      "patches/highway/sve2-requires-sve.patch",
+    ]),
   NativeDependency(name: "lolhtml", repository: "oven-sh/lol-html",
     commit: "725ce499aa9b71e38b7a2d0a9fbb6d7294a4079e", build: "rust-path", patches: []),
   NativeDependency(name: "lsqpack", repository: "litespeedtech/ls-qpack",
     commit: "91567706c41c0d97ab8dc576873ecd472d7869fa", build: "header-and-lsquic",
-    patches: ["patches/lsqpack/bss-huff-tables.patch", "patches/lsqpack/decode-room-for-bytes-in-hand.patch"]),
+    patches: [
+      "patches/lsqpack/bss-huff-tables.patch",
+      "patches/lsqpack/decode-room-for-bytes-in-hand.patch",
+      "patches/lsqpack/accept-empty-field-section.patch",
+    ]),
   NativeDependency(name: "lsquic", repository: "litespeedtech/lsquic",
     commit: "f52c00172e04f9b889ab9e28d21e5d1805133cfb", build: "direct",
     patches: [
@@ -37,16 +49,43 @@ export const NATIVE_DEPENDENCIES: List[NativeDependency] = [
       "patches/lsquic/goaway-first-rejected-id.patch",
       "patches/lsquic/initial-token-length.patch",
       "patches/lsquic/large-header-block.patch",
+      "patches/lsquic/tick-once-per-pass.patch",
+      "patches/lsquic/tickable-per-connection.patch",
+      "patches/lsquic/hold-stream-window.patch",
+      "patches/lsquic/going-away-tickable.patch",
+      "patches/lsquic/stream-is-finished.patch",
+      "patches/lsquic/delayed-uni-streams.patch",
+      "patches/lsquic/datagram-ids.patch",
+      "patches/lsquic/stop-sending-tickable.patch",
+      "patches/lsquic/zero-rtt-header-type.patch",
+      "patches/lsquic/stream-send-limit-by-initiator.patch",
+      "patches/lsquic/peer-stream-limits.patch",
+      "patches/lsquic/mini-conn-ctx.patch",
+      "patches/lsquic/local-transport-error.patch",
+      "patches/lsquic/reset-keeps-window-update.patch",
+      "patches/lsquic/headers-after-buffered-body.patch",
+      "patches/lsquic/fin-inside-data-frame.patch",
+      "patches/lsquic/stop-sending-after-fin.patch",
+      "patches/lsquic/client-not-tickable-until-created.patch",
+      "patches/lsquic/handshake-done-ignores-initial-packets.patch",
       "patches/lsquic/http1x-lsxpack-include.patch",
+      "patches/lsquic/advisory-tick-queue-never-tickable.patch",
+      "patches/lsquic/read-stops-on-filter-error.patch",
+      "patches/lsquic/streams-done-before-destroy.patch",
     ]),
-  NativeDependency(name: "mimalloc", repository: "oven-sh/mimalloc",
-    commit: "5945551d9ea1e3c83dbf5b198b00a3ec51aee395", build: "direct", patches: []),
   NativeDependency(name: "rust-argon2", repository: "sru-systems/rust-argon2",
     commit: "ed81866f163f0c7026aa6fd8388adf37242eb32a", build: "rust-path",
-    patches: ["patches/rust-argon2/legacy-low-memory.patch", "patches/rust-argon2/fallible-memory.patch"]),
+    patches: [
+      "patches/rust-argon2/legacy-low-memory.patch",
+      "patches/rust-argon2/fallible-memory.patch",
+    ]),
   NativeDependency(name: "tinycc", repository: "oven-sh/tinycc",
     commit: "05f0fafaa3be31e31d7b4b5c17dc60f62c991171", build: "direct",
-    patches: ["patches/tinycc/tcc.h.patch"]),
+    patches: [
+      "patches/tinycc/tcc.h.patch",
+      "patches/tinycc/check-getcwd.patch",
+      "patches/tinycc/xcselect-path.patch",
+    ]),
 ]
 
 type PackageExpectation = {entries: Int, integrity: Int, unpinned_workspace_entries: List[Str]}
@@ -58,11 +97,11 @@ const PACKAGE_LOCK_EXPECTATIONS: Map[PackageExpectation] = {
 }
 
 const CARGO_EXPECTATIONS: Map[Int] = {
-  packages: 326,
-  registry: 179,
+  packages: 313,
+  registry: 166,
   git: 0,
   path: 147,
-  checksummed_registry: 179,
+  checksummed_registry: 166,
 }
 
 ## The ICU version and archive digest selected by the pinned WebKit checkout.
@@ -80,7 +119,7 @@ export const CONTROLLED_TOOLS: List[Str] = [
 
 ## The host tools whose versions are recorded by doctor.
 export const HOST_CONTRACT_TOOLS: List[Str] = [
-  "git-remote-https", "python3", "ruby", "perl", "bash", "make", "patch", "tar", "sha256sum",
+  "git-remote-https", "python3", "perl", "bash", "make", "patch", "tar", "sha256sum",
 ]
 
 ## The optional or unsupported host tools recorded in the inventory.
@@ -251,16 +290,16 @@ proc generator_facts(source: Path) -> Result[Map[Any], Error] {
   let webkit_script = source / "scripts" / "build" / "deps" / "webkit.ts"
   let text = webkit_script.read_text()?
   let perl = rx"(?:\[\s*|\b)perl\b".find(text).len()
-  let ruby = rx"(?:\[\s*|\b)ruby\b".find(text).len()
+  let offlineasm = "cfg.bun," in text and "join(offlineasm, \"asm.ts\")" in text
   let python = rx"(?:\[\s*|\b)python\b".find(text).len()
   expect(perl >= 2, "WebKit inventory lost perl generator use")?
-  expect(ruby >= 5, "WebKit inventory lost ruby generator use")?
+  expect(offlineasm, "WebKit inventory lost the Bun offlineasm generator")?
   expect(python >= 10, "WebKit inventory lost python generator use")?
   let configure = (source / "scripts" / "build" / "configure.ts").read_text()?
   expect("findSystemTool(\"perl\")" in configure, "configure no longer validates perl")?
   var facts: Map[Any] = {}
   facts = facts.set("perl_mentions", perl)
-  facts = facts.set("ruby_mentions", ruby)
+  facts = facts.set("offlineasm_runtime", "bootstrap-bun")
   facts = facts.set("python_mentions", python)
   facts = facts.set("python_executable", "python3 on Unix hosts")
   facts = facts.set("scripts_are_pinned_by_source_commit", true)
@@ -272,7 +311,6 @@ proc host_tools() -> List[Map[Any]] {
   let entries = [
     {name: "git-remote-https", use: "HTTPS transport for the pinned WebKit source"},
     {name: "python3", use: "WebKit unified-source and JavaScriptCore generator scripts"},
-    {name: "ruby", use: "WebKit offlineasm, bytecode, Air opcode and preference generators"},
     {name: "perl", use: "JavaScriptCore create_hash_table LUT generation"},
     {name: "bash", use: "ICU source-build helper when Linux ICU is built locally"},
     {name: "make", use: "ICU's own configure-generated makefiles"},

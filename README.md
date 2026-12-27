@@ -42,6 +42,22 @@ own compiles. `CACHE=off` (the default) compiles directly;
 `CACHE=kache` launches C/C++ compiles and wraps rustc with the pinned kache
 client against a checkout-local store.
 
+## Portable Linux build
+
+For OpenCode on a ThinkPad X200, export `BUN_BUILD_PROFILE=portable` for
+every step from fetch through assembly on x86-64 Alpine. The default
+`fleet` profile retains the CPU floors above and static Linux executables.
+Portable targets plain x86-64 for the native dependencies, WebKit, ICU and
+Rust. It uses the musl loader so native extensions can load. The controller
+separates generated files, cache keys, build records and archives by profile.
+
+Run the normal build, product checks, packaging and verification. Then run
+`sh bootstrap/buildlib-tasks build.xsh assemble` with the same profile.
+The release directory and intended tag are `portable-<build repository commit>`.
+Before publishing, check the extracted binary with `qemu-x86_64 -cpu Penryn`
+on Alpine, including native module loading and an OpenCode compile and run.
+The CPU running the build can support instructions absent from the target.
+
 `make test CASE=<case>` runs one native XSH test module; `CASE=all` runs every
 sealed test. Cases that build or run Bun:
 

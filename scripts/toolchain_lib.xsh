@@ -422,7 +422,8 @@ export proc prepare_bun_source(root: Path, triple: Str, inputs: Map[Path]) -> Re
   }
   let archive = inputs.get("bun")?
   var patches: List[PatchEntry] = []
-  for name in BUN_PATCHES {
+  let portable = product_lib.portable(triple)?
+  for name in BUN_PATCHES + (if portable { ["portable.patch"] } else { [] }) {
     let patch = root / "patches" / "bun" / name
     if !common.is_file(patch) {
       return Err(error.failure(f"Bun patch is missing: {patch}"))
@@ -443,18 +444,18 @@ export proc prepare_bun_source(root: Path, triple: Str, inputs: Map[Path]) -> Re
     let git = owned_tool_bin(root, "git", triple)? / "git"
     for pair in patches {
       let result = process_lib.run_capture(
-        [git, "apply", "--no-index", "-p1", "-"], cwd: destination, stdin: bytes.from_text(pair.content))?
+        [git, "--git-dir=.", "apply", "--no-index", "-p1", "-"], cwd: destination, stdin: bytes.from_text(pair.content))?
       if result.code != 0 {
         return Err(error.failure(f"Bun patch failed: {pair.path}\n{result.stderr.decode_lossy()}"))
       }
     }
-    let patched = destination / "scripts" / "build" / "ninja-release.ts"
+    let patched = destination / "scripts" / "build.ts"
     if !("BUN_BUILD_NINJA" in patched.read_text()?) {
       return Err(error.failure("Bun executor-selection patch did not install BUN_BUILD_NINJA"))
     }
     let cpu_flags = (destination / "scripts" / "build" / "flags.ts").read_text()?
-    if "\"-march=nehalem\"" in cpu_flags
-       or !("\"-march=x86-64-v3\", \"-madx\", \"-maes\", \"-mpclmul\"" in cpu_flags) {
+    let expected = if portable { "\"-march=x86-64\"" } else { "\"-march=x86-64-v3\", \"-madx\", \"-maes\", \"-mpclmul\"" }
+    if "\"-march=nehalem\"" in cpu_flags or !(expected in cpu_flags) {
       return Err(error.failure("Bun CPU-floor patch did not replace the Nehalem x64 target"))
     }
     write_stamp(destination, identity)?
@@ -462,37 +463,11 @@ export proc prepare_bun_source(root: Path, triple: Str, inputs: Map[Path]) -> Re
   Ok(destination)
 }
 
-const DEP_PATCHES: Map[List[Str]] = {
-  highway: ["patches/highway/silence-warnings.patch", "patches/highway/sve2-requires-sve.patch"],
-  lsqpack: ["patches/lsqpack/bss-huff-tables.patch", "patches/lsqpack/decode-room-for-bytes-in-hand.patch"],
-  lsquic: [
-    "patches/lsquic/versions-to-string.patch",
-    "patches/lsquic/allow-no-sni.patch",
-    "patches/lsquic/skip-priority-walk.patch",
-    "patches/lsquic/hash-nested-iter.patch",
-    "patches/lsquic/abort-error-tickable.patch",
-    "patches/lsquic/disable-gquic.patch",
-    "patches/lsquic/requeue-unsent-coalesced.patch",
-    "patches/lsquic/node-quic-accessors.patch",
-    "patches/lsquic/coalesce-batch-drop.patch",
-    "patches/lsquic/connection-close-pns.patch",
-    "patches/lsquic/goaway-accept-uni-streams.patch",
-    "patches/lsquic/prq-free-returned-conns.patch",
-    "patches/lsquic/goaway-stream-id.patch",
-    "patches/lsquic/goaway-first-rejected-id.patch",
-    "patches/lsquic/initial-token-length.patch",
-    "patches/lsquic/large-header-block.patch",
-    "patches/lsquic/http1x-lsxpack-include.patch",
-  ],
-  "rust-argon2": ["patches/rust-argon2/legacy-low-memory.patch", "patches/rust-argon2/fallible-memory.patch"],
-  tinycc: ["patches/tinycc/tcc.h.patch"],
-}
-
-proc patch_paths_for(dep: Str) -> List[Str] {
-  if dep in DEP_PATCHES {
-    return DEP_PATCHES.get(dep)?
+proc patch_paths_for(dep: Str) -> Result[List[Str], Error] {
+  for source in inventory_lib.NATIVE_DEPENDENCIES {
+    if source.name == dep { return Ok(source.patches) }
   }
-  []
+  Err(error.failure(f"unknown vendored dependency: {dep}"))
 }
 
 ## The short identity of one vendored source tree and its patches.
@@ -540,7 +515,7 @@ export proc prepare_vendored_sources(root: Path, triple: Str, source: Path) -> R
     if !common.is_file(archive) {
       return Err(error.failure(f"verified dependency archive is missing: {archive}"))
     }
-    let patch_paths: List[Path] = [source / patch for patch in patch_paths_for(dep)]
+    let patch_paths: List[Path] = [source / patch for patch in patch_paths_for(dep)?]
     var patch_contents: List[Str] = []
     for patch in patch_paths {
       if !common.is_file(patch) {
@@ -575,7 +550,7 @@ export proc prepare_vendored_sources(root: Path, triple: Str, source: Path) -> R
       let patch = patch_paths[index]
       let content = patch_contents[index].replace("\r\n", with: "\n")
       let result = process_lib.run_capture(
-        [git, "apply", "--ignore-whitespace", "--ignore-space-change", "--no-index", "-"],
+        [git, "--git-dir=.", "apply", "--ignore-whitespace", "--ignore-space-change", "--no-index", "-"],
         cwd: destination, stdin: bytes.from_text(content))?
       if result.code != 0 {
         return Err(error.failure(f"patch failed for {dep}: {patch}\n{result.stderr.decode_lossy()}"))
@@ -962,7 +937,7 @@ export proc darwin_sdk() -> Result[Str, Error] {
 export proc probe_host_tools(triple: Str) -> Result[Map[Any], Error] {
   var required: List[ToolProbe] = [
     ToolProbe(name: "python3", args: ["--version"]),
-    ToolProbe(name: "ruby", args: ["--version"]),
+
     ToolProbe(name: "perl", args: ["-e", "print $^V"]),
   ]
   if triple.ends_with("apple-darwin") {

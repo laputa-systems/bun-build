@@ -1,0 +1,49 @@
+diff --git a/scripts/build/flags.ts b/scripts/build/flags.ts
+index 656d0b7..f6c835a 100644
+--- a/scripts/build/flags.ts
++++ b/scripts/build/flags.ts
+@@ -111,9 +111,9 @@ export const cpuTargetFlags: Flag[] = [
+     desc: "ARM64 Windows: ARMv8-A base + CRC, generic tuning (clang-cl prefix required)",
+   },
+   {
+-    flag: ["-march=x86-64-v3", "-madx", "-maes", "-mpclmul"],
++    flag: "-march=x86-64",
+     when: c => c.x64,
+-    desc: "x64: the laputa fleet CPU floor, x86-64-v3 + ADX, AES-NI and PCLMULQDQ",
++    desc: "Portable x86-64",
+   },
+ ];
+ 
+@@ -721,11 +721,6 @@ export const globalFlags: Flag[] = [
+ // ═══════════════════════════════════════════════════════════════════════════
+ 
+ export const bunOnlyFlags: Flag[] = [
+-  {
+-    flag: "-DBUN_STATIC_MUSL=1",
+-    when: c => c.linux && c.abi === "musl",
+-    desc: "Use statically linked musl signal functions",
+-  },
+   {
+     flag: "-DBUN_LOCKED_ENVIRONMENT=1",
+     when: c => c.lockEnvironment,
+@@ -1451,9 +1446,9 @@ export const linkerFlags: Flag[] = [
+     toolchain: true,
+   },
+   {
+-    flag: "-static",
++    flag: ["-static-libstdc++", "-static-libgcc", "-Wl,--dynamic-linker=/lib/ld-musl-x86_64.so.1"],
+     when: c => c.linux && c.abi === "musl",
+-    desc: "Fully static musl executable: musl, libc++, libunwind and compiler-rt",
++    desc: "Load musl dynamically for native modules",
+     toolchain: true,
+   },
+   {
+@@ -1850,7 +1845,7 @@ export function versionScriptPath(cfg: Pick<Config, "cwd" | "freebsd">): string
+ 
+ /** Whether BunSignalActions.cpp defines functions of libc: on glibc and musl. A sanitizer's run time defines them itself. */
+ export function definesLibcFunctions(cfg: Pick<Config, "linux" | "abi" | "asan">): boolean {
+-  return cfg.linux && cfg.abi !== "android" && cfg.abi !== "musl" && !cfg.asan;
++  return cfg.linux && cfg.abi !== "android" && !cfg.asan;
+ }
+ 
+ /** A second, anonymous version script: the names in it are exported without a version. */

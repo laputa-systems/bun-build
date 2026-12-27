@@ -38,10 +38,10 @@ proc run_check(name: Str, argv: List[Str], stdout: Str?, cwd: Str, succeeds: Boo
 }
 
 ## The ordered functional checks for one target.
-export proc functional_checks(upstream_version: Str, revision: Str, triple: Str) -> List[Check] {
+export proc functional_checks(upstream_version: Str, revision: Str, triple: Str, portable: Bool = false) -> List[Check] {
   let bun = "{bun}"
   var native: List[Check] = []
-  if triple.ends_with("linux-musl") {
+  if triple.ends_with("linux-musl") and !portable {
     native += [run_check("napi", [bun, "napi.ts"], null, ".", false, STATIC_DLOPEN_ERROR)]
     native += [run_check("ffi", [bun, "ffi.ts"], null, ".", false, STATIC_DLOPEN_ERROR)]
   } else {
@@ -166,7 +166,7 @@ export proc build_native_fixtures(root: Path, triple: Str, fixtures: Path) -> Re
   let inputs = toolchain_lib.input_paths(root, triple)?
   let llvm_bin = toolchain_lib.owned_tool_bin(root, "llvm", triple)?
   let headers = bunbuild_lib.prepare_nodejs_headers(
-    root, triple, inputs, root / ".work" / "build-cache" / triple)?
+    root, triple, inputs, root / ".work" / "build-cache" / product_lib.build_key(triple)?)?
   var sysroot: Path? = null
   if triple.ends_with("linux-musl") {
     sysroot = toolchain_lib.prepare_musl_sysroot(root, triple, inputs, llvm_bin)?
@@ -375,7 +375,7 @@ export proc binary_facts(root: Path, triple: Str, executable: Path) -> Result[Ma
 }
 
 ## List every binary contract violation of one target executable.
-export proc binary_failures(triple: Str, facts: Map[Any]) -> List[Str] {
+export proc binary_failures(triple: Str, facts: Map[Any], portable: Bool = false) -> List[Str] {
   var failures: List[Str] = []
   let pieces = triple.split(separator: "-")
   let arch = pieces[0]
@@ -392,11 +392,18 @@ export proc binary_failures(triple: Str, facts: Map[Any]) -> List[Str] {
   let dependencies = fact_strings(facts, "dependencies")
   if triple.ends_with("linux-musl") {
     let interpreter = fact_text(facts, "interpreter")
-    if interpreter != null {
+    if portable {
+      if interpreter != "/lib/ld-musl-x86_64.so.1" {
+        failures += ["portable Bun requires the x86-64 musl loader"]
+      }
+      if dependencies != ["libc.musl-x86_64.so.1"] and dependencies != ["libc.so"] {
+        failures += ["portable Bun must depend only on musl"]
+      }
+    } else if interpreter != null {
       let shown = interpreter ?? ""
       failures += [f"executable requests ELF interpreter {shown}; expected a fully static executable"]
     }
-    if dependencies.len() > 0 {
+    if !portable and dependencies.len() > 0 {
       let listed = dependencies.join(separator: ", ")
       failures += [
         f"executable needs shared libraries {listed}; expected a fully static executable",
@@ -463,10 +470,11 @@ export proc qualify(
   for key in native_env.keys() |> sort |> collect() {
     environment = process_lib.environment_set(environment, key, native_env.get(key)?)
   }
-  let functional = run_functional(executable, functional_checks(upstream_version, revision, triple), fixtures, environment)?
+  let portable = product_lib.portable(triple)?
+  let functional = run_functional(executable, functional_checks(upstream_version, revision, triple, portable:), fixtures, environment)?
   let facts = binary_facts(root, triple, executable)?
   var failures = functional.failures
-  for failure in binary_failures(triple, facts) {
+  for failure in binary_failures(triple, facts, portable:) {
     failures += [failure]
   }
   var document: Map[Any] = {}

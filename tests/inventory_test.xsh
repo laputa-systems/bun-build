@@ -30,7 +30,7 @@ proc inventory_fixture(ctx: TestContext, name: Str) -> Result[Path, Error] {
   (source / "scripts" / "build" / "deps").mkdir(parents: true)?
   (source / "scripts" / "build" / "configure.ts").write("findSystemTool(\"perl\")\n")?
   (source / "scripts" / "build" / "deps" / "webkit.ts").write(
-    "perl perl ruby ruby ruby ruby ruby " + support.repeated("python ", 11) + "\n")?
+    "perl perl cfg.bun, join(offlineasm, \"asm.ts\") " + support.repeated("python ", 11) + "\n")?
   for dep in inventory_lib.NATIVE_DEPENDENCIES {
     let script = source / "scripts" / "build" / "deps" / f"{dep.name}.ts"
     script.write(dep.repository + "\n" + dep.commit + "\n" + dep.patches.join(separator: "\n"))?
@@ -42,7 +42,7 @@ proc inventory_fixture(ctx: TestContext, name: Str) -> Result[Path, Error] {
   }
   var lock_lines: List[Str] = ["version = 3"]
   let checksum = support.repeated("0", 64)
-  for index in range(179) {
+  for index in range(166) {
     lock_lines += ["[[package]]", f"name = \"registry-{index}\"", "version = \"1.0.0\"",
       "source = \"registry+https://github.com/rust-lang/crates.io-index\"",
       f"checksum = \"{checksum}\""]
@@ -61,9 +61,9 @@ test source_inventory_counts_and_tools { |ctx|
   let source = inventory_fixture(ctx, "inventory")?
   let document = inventory_lib.inspect_source(source)?
   let deps = document.get("native_dependencies")?.require(List[Any])?
-  assert deps.len() == 8
+  assert deps.len() == 7
   let cargo = document.get("cargo")?.require(Map[Any])?
-  assert cargo.get("registry")?.require(Int)? == 179
+  assert cargo.get("registry")?.require(Int)? == 166
   assert cargo.get("git")?.require(Int)? == 0
   assert cargo.get("path")?.require(Int)? == 147
   let packages = document.get("bun_packages")?.require(List[Any])?
@@ -81,7 +81,7 @@ test source_inventory_counts_and_tools { |ctx|
     let entry = item.require(Map[Any])?
     names += [entry.get("name")?.require(Str)?]
   }
-  assert "ruby" in names
+  assert "ruby" not in names
 }
 
 test git_cargo_dependency_fails_inventory { |ctx|

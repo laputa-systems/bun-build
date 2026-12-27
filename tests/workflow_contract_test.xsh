@@ -7,8 +7,9 @@ use release_assets
 use release_lib
 use support
 
-const REVISION = "eb788fcfeac80f6e701a25086672237775e02fe3"
-const VERSION = "1.4.6-dev.eb788fcf"
+let candidate = product_lib.upstream_facts(support.repo_root()?)?
+let REVISION = candidate.revision
+let VERSION = candidate.version
 const TRIPLES = ["aarch64-apple-darwin", "x86_64-unknown-linux-musl"]
 
 proc workflow_text(workflow: Str) -> Result[Str, Error] {

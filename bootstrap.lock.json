@@ -3,26 +3,26 @@
     "assets": {
       "aarch64-apple-darwin": {
         "name": "bun-darwin-aarch64.zip",
-        "sha256": "b5d6bc2e13caf14e57c89661e89efd073ff16165b41bfe43882616410609cd10",
-        "size": 39827261,
-        "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-darwin-aarch64.zip"
+        "sha256": "f194c2c97c18cf3b1e55b5be86bcc6f31d8fb614e196da266986df44027e6e67",
+        "size": 67869248,
+        "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-aarch64.zip"
       },
       "aarch64-unknown-linux-musl": {
         "name": "bun-linux-aarch64-musl.zip",
-        "sha256": "d655765d3a0c0fdf707e27c7aa1a4f2c84f1bbc1f759db7e6e3d3c5be414396c",
-        "size": 47901555,
-        "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-aarch64-musl.zip"
+        "sha256": "b5f0ded586b0df8b01e6ed6747c7e34fe3deed2f3e2a5600c5c43172b2af2d43",
+        "size": 69555354,
+        "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-aarch64-musl.zip"
       },
       "x86_64-unknown-linux-musl": {
         "name": "bun-linux-x64-musl.zip",
-        "sha256": "9b6bdba1fa0914b6adfe48e4438212e2c106d9199b77ba642a9b8a3968a49a59",
-        "size": 48273301,
-        "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64-musl.zip"
+        "sha256": "f8fbc2b0bdb495733e70306a627e4ea86d82ae6d4193b7f0a1c941a7c33f7d71",
+        "size": 72398968,
+        "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64-musl.zip"
       }
     },
-    "shasums_url": "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/SHASUMS256.txt",
-    "tag": "bun-v1.4.5",
-    "version": "1.4.5"
+    "shasums_url": "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/SHASUMS256.txt",
+    "tag": "bun-v1.5.0",
+    "version": "1.5.0"
   },
   "producers": {
     "gluon": {
@@ -102,11 +102,11 @@
   "schema_version": 1,
   "upstream": {
     "default_branch": "main",
-    "distribution_version": "1.4.6-dev.eb788fcf",
+    "distribution_version": "1.5.0-dev.9749a871",
     "nodejs_version": "26.12.1",
     "repository": "oven-sh/bun",
-    "revision": "eb788fcfeac80f6e701a25086672237775e02fe3",
-    "version": "1.4.6",
-    "webkit_revision": "0a29185701b5388b499ea9112f5003a3549e3423"
+    "revision": "9749a871ac9f4fec0bc51eea60116890314e5e37",
+    "version": "1.5.0",
+    "webkit_revision": "98ba5155977261a0fdb17431816ab17b7fff031b"
   }
 }

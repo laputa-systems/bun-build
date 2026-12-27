@@ -4,6 +4,17 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Status
 
+**Bun 1.5.0 and the X200 (2026-12-27).** The release source is
+`9749a871ac9f4fec0bc51eea60116890314e5e37`, bootstrapped with 1.5.0.
+Upstream now runs its graph directly. Keep Gluon as the executor and
+qualify the graph export with the offline graph test and all three native
+products. Verify the header checksum marker before the offline build.
+Keep the [portable build](../README.md#portable-linux-build) separate from
+the regular three-target release. Its consumer is
+[opencode-build](https://github.com/joshuarli/opencode-build). Require
+Penryn and Alpine desktop evidence before changing the usr installer.
+Earlier qualification below applies to the previous locks.
+
 **Owner decision, 2026-12-16: bounded closeout, then maintenance.** Finish existing B4 Kache equivalence and B7 publication qualification only where needed for the existing distribution or shared cache correctness; preserve the current supported product and all gates. After closeout, upstream/security updates, actual consumer fixes and economical shared-toolchain dogfood only. No Bun-specific performance or runtime modernization campaign without explicit owner approval.
 
 - **B0–B2 are complete. The first functional prerelease is published; B4 cache equivalence and end-to-end workflow publication remain open. B8 (performance) is out of the current scope.** Run order and owners:

@@ -1,55 +1,87 @@
---- a/scripts/build/ninja-release.ts
-+++ b/scripts/build/ninja-release.ts
-@@ -61,6 +61,14 @@
-   return probe.status === 0 ? undefined : `exited with ${probe.status}`;
- }
+diff --git a/scripts/build.ts b/scripts/build.ts
+index 76a41f1..416678b 100644
+--- a/scripts/build.ts
++++ b/scripts/build.ts
+@@ -249,6 +249,20 @@ async function main(): Promise<void> {
+       }
+     }
  
-+function controlledNinja(): string | undefined {
-+  const ninja = process.env.BUN_BUILD_NINJA;
-+  if (ninja === undefined || ninja === "") return undefined;
-+  const why = whyNotRunnable(ninja);
-+  if (why !== undefined) throw new Error(`BUN_BUILD_NINJA cannot run (${why}): ${ninja}`);
-+  return ninja;
-+}
-+
- /**
-  * The ninja for anything that operates on a build directory without being the build itself (configure's
-  * regen replay, helper scripts): the pinned one if it is on the machine, the PATH one otherwise — never a fetch.
-@@ -68,6 +76,8 @@
-  * that finds a log it considers too old or too new rewrites or deletes it, which makes the next build a full one.
-  */
- export function ninjaIfPresent(cfg: NinjaConfig): string {
-+  const controlled = controlledNinja();
-+  if (controlled !== undefined) return controlled;
-   const present = presentNinja(cfg);
-   return present !== undefined && whyNotRunnable(present) === undefined ? present : "ninja";
- }
-@@ -82,6 +92,8 @@
-  * `[WebKit] extracted to …`), on stderr like those: stdout is the built program's under build-then-exec.
-  */
- export async function ensureNinja(cfg: NinjaConfig): Promise<string> {
-+  const controlled = controlledNinja();
-+  if (controlled !== undefined) return controlled;
-   const say = (line: string) => process.stderr.write(`${nameColor("ninja", "[ninja]")} ${line}\n`);
-   const pinned = presentNinja(cfg) ?? (await fetchNinja(cfg, say));
-   if (pinned === undefined) return "ninja";
---- a/scripts/build/tools.ts
-+++ b/scripts/build/tools.ts
-@@ -673,4 +673,9 @@
++    const ninja = process.env.BUN_BUILD_NINJA;
++    if (ninja) {
++      result.graph.writeNinja();
++      if (!configureOnly) {
++        const child = spawnSync(ninja, ["-j", String(args.jobs), ...args.targets], {
++          cwd: result.graph.buildDir, env: result.env, stdio: "inherit",
++        });
++        result.unlock();
++        if (child.error) throw child.error;
++        if (child.signal) process.kill(process.pid, child.signal);
++        process.exitCode = child.status ?? 1;
++        return;
++      }
++    }
+     if (configureOnly) {
+       result.unlock();
+       // The report describes the build directory, so it needs no build: this is how to ask for it without one.
+diff --git a/scripts/build/bun.ts b/scripts/build/bun.ts
+index b2f64c1..c56e81f 100644
+--- a/scripts/build/bun.ts
++++ b/scripts/build/bun.ts
+@@ -61,6 +61,8 @@ function systemLibs(cfg: Config): string[] {
+       // bionic: pthread/dl/rt are folded into libc; no separate libatomic
+       // (compiler-rt builtins). -llog for __android_log_*.
+       libs.push("-lc", "-lm", "-llog");
++    } else if (cfg.abi === "musl") {
++      libs.push("-lc", "-lpthread", "-ldl");
+     } else {
+       libs.push("-lc", "-lpthread", "-ldl");
+       // libatomic: static by default (CI distros ship it), dynamic on Arch-like.
+@@ -522,7 +524,7 @@ export function emitPostLink(
+     // bundle. dsymutil reads DWARF from bun-profile, writes
+     // bun-profile.dSYM. The input exe is never stripped in-place (strip
+     // writes a new file via -o), so the read is safe.
+-    if (cfg.darwin) dsym = emitDsymutil(n, cfg, exe, exeName);
++    if (cfg.darwin && cfg.dsymutil !== undefined) dsym = emitDsymutil(n, cfg, exe, exeName);
+   }
  
--  // ccache: optional. If found, used as compiler launcher.
--  const ccache = findTool({ names: ["ccache"], required: false })?.path;
-+  // ccache: optional. If found, used as compiler launcher. A controlled build can
-+  // select one explicitly or disable the incidental host probe with "off".
-+  const ccacheOverride = process.env.BUN_BUILD_CCACHE;
-+  const ccache =
-+    ccacheOverride === "off"
-+      ? undefined
-+      : (ccacheOverride ?? findTool({ names: ["ccache"], required: false })?.path);
+   // `bun` phony — only when strip didn't produce a literal file named
+diff --git a/scripts/build/compile.ts b/scripts/build/compile.ts
+index 326667f..5a85382 100644
+--- a/scripts/build/compile.ts
++++ b/scripts/build/compile.ts
+@@ -36,7 +36,8 @@ export function registerCompileRules(n: Graph, cfg: Config): void {
+   const cc = q(cfg.cc);
+   const cxx = q(cfg.cxx);
+   const ar = q(cfg.ar);
+-  const ccacheLauncher = cfg.ccache !== undefined ? `${q(cfg.ccache)} ` : "";
++  const launcher = cfg.ccache ?? process.env.BUN_BUILD_COMPILER_LAUNCHER;
++  const ccacheLauncher = launcher ? `${q(launcher)} ` : "";
  
+   // Depfile handling differs between clang (gcc-style .d) and clang-cl (/showIncludes)
+   const depfileOpts: Pick<Rule, "depfile" | "showIncludes"> = cfg.windows
+diff --git a/scripts/build/flags.ts b/scripts/build/flags.ts
+index e189669..d66d126 100644
 --- a/scripts/build/flags.ts
 +++ b/scripts/build/flags.ts
-@@ -359,12 +359,12 @@
+@@ -18,6 +18,17 @@ import { quote, slash } from "./shell.ts";
+ import { loadFeatures } from "./trim/features.ts";
+ import { ucrtServicingLibDir } from "./winsysroot.ts";
+ 
++const configuredPathRemaps = process.env.BUN_BUILD_PATH_REMAPS;
++const controlledPathRemaps: readonly string[] | undefined =
++  configuredPathRemaps === undefined ? undefined : JSON.parse(configuredPathRemaps);
++
++export const controlledRustPathRemapFlags = controlledPathRemaps?.map(map => `--remap-path-prefix=${map}`);
++
++export function rustPathRemapFlags(cfg: Config): readonly string[] {
++  return controlledRustPathRemapFlags ??
++    (cfg.ci ? [`--remap-path-prefix=${cfg.cwd}=.`, `--remap-path-prefix=${cfg.vendorDir}=vendor`] : []);
++}
++
+ function usesSafeStack(c: Pick<Config, "hardened" | "x64" | "abi" | "asan">): boolean {
+   return c.hardened && c.x64 && c.abi === "gnu" && !c.asan;
+ }
+@@ -361,12 +372,12 @@ export const globalFlags: Flag[] = [
    {
      // Nix LLVM doesn't support zstd — but we target standard distros.
      // Nix users can override via profile if needed.
@@ -65,124 +97,10 @@
      when: c => c.unix && c.release && c.debugInfo === "full",
      desc: "Full debug info (types and variables) where no LTO link has to carry it: asan, assertions, --lto=off",
    },
-@@ -1428,9 +1428,9 @@
-     toolchain: true,
-   },
-   {
--    flag: ["-lstdc++", "-lgcc"],
-+    flag: "-static",
-     when: c => c.linux && c.abi === "musl",
--    desc: "Dynamic C++ runtime on musl (static unavailable)",
-+    desc: "Fully static musl executable: musl, libc++, libunwind and compiler-rt",
-     toolchain: true,
-   },
-   {
---- a/scripts/build/compile.ts
-+++ b/scripts/build/compile.ts
-@@ -36,7 +36,9 @@
-   const cc = q(cfg.cc);
-   const cxx = q(cfg.cxx);
-   const ar = q(cfg.ar);
--  const ccacheLauncher = cfg.ccache !== undefined ? `${q(cfg.ccache)} ` : "";
-+  // A controlled build names its own compiler launcher. The ccache-only PCH checksum chain stays keyed to cfg.ccache.
-+  const launcher = cfg.ccache ?? (process.env.BUN_BUILD_COMPILER_LAUNCHER || undefined);
-+  const ccacheLauncher = launcher !== undefined ? `${q(launcher)} ` : "";
- 
-   // Depfile handling differs between clang (gcc-style .d) and clang-cl (/showIncludes)
-   const depfileOpts: Pick<Rule, "depfile" | "deps"> = cfg.windows
---- a/scripts/build/rust/run.ts
-+++ b/scripts/build/rust/run.ts
-@@ -188,7 +188,10 @@
-   // `early_output_prefix`; any other ninja leaves the variable unset, and nothing is announced.
-   const earlyOutputPrefix = process.env.NINJA_EARLY_OUTPUT_PREFIX || undefined;
-   const phases: Phase[] = [];
--  const child = spawn(unit.rustc, spawnableArgv(unit, argv), {
-+  // A controlled build may run rustc through a RUSTC_WRAPPER-style compiler cache.
-+  const wrapper = process.env.BUN_BUILD_RUSTC_WRAPPER || undefined;
-+  const rustcArgv = spawnableArgv(unit, argv);
-+  const child = spawn(wrapper ?? unit.rustc, wrapper === undefined ? rustcArgv : [unit.rustc, ...rustcArgv], {
-     cwd: unit.cwd,
-     env,
-     stdio: ["ignore", "inherit", "pipe"],
---- a/scripts/build/bun.ts
-+++ b/scripts/build/bun.ts
-@@ -63,6 +63,8 @@
-       // bionic: pthread/dl/rt are folded into libc; no separate libatomic
-       // (compiler-rt builtins). -llog for __android_log_*.
-       libs.push("-lc", "-lm", "-llog");
-+    } else if (cfg.abi === "musl") {
-+      libs.push("-lc", "-lpthread", "-ldl");
-     } else {
-       libs.push("-lc", "-lpthread", "-ldl");
-       // libatomic: static by default (CI distros ship it), dynamic on Arch-like.
---- a/src/runtime/napi/napi_body.rs
-+++ b/src/runtime/napi/napi_body.rs
-@@ -4019,10 +4019,10 @@
-         -> *mut c_void;
-     }
- }
--#[cfg(all(not(windows), target_os = "freebsd"))]
-+#[cfg(any(target_os = "freebsd", all(target_os = "linux", target_env = "musl")))]
- mod posix_platform_specific_v8_apis {
-     use core::ffi::c_void;
--    // FreeBSD's base libc++ uses the same `std::__1::` inline namespace as Apple's,
-+    // The controlled musl toolchain and FreeBSD use libc++ with the same `std::__1::` inline namespace as Apple's,
-     // but uint64_t/int64_t are `unsigned long`/`long` (m/l) like Linux, not `long long` (y/x).
-     unsafe extern "C" {
-         pub(super) fn _ZN2v85Array3NewENS_5LocalINS_7ContextEEEmNSt3__18functionIFNS_10MaybeLocalINS_5ValueEEEvEEE()
-@@ -4038,7 +4038,8 @@
-     not(windows),
-     not(target_os = "android"),
-     not(target_os = "macos"),
--    not(target_os = "freebsd")
-+    not(target_os = "freebsd"),
-+    not(all(target_os = "linux", target_env = "musl"))
- ))]
- mod posix_platform_specific_v8_apis {
-     use core::ffi::c_void;
-@@ -4698,7 +4699,7 @@
-         posix_platform_specific_v8_apis::_ZN2v86BigInt3NewEPNS_7IsolateEx,
-         posix_platform_specific_v8_apis::_ZN2v812HeapProfiler25StartSamplingHeapProfilerEyiNS0_13SamplingFlagsE,
-     );
--    #[cfg(all(not(windows), target_os = "freebsd"))]
-+    #[cfg(any(target_os = "freebsd", all(target_os = "linux", target_env = "musl")))]
-     keep_symbols!(
-         posix_platform_specific_v8_apis::_ZN2v85Array3NewENS_5LocalINS_7ContextEEEmNSt3__18functionIFNS_10MaybeLocalINS_5ValueEEEvEEE,
-         posix_platform_specific_v8_apis::_ZN2v811CpuProfiler13CollectSampleEPNS_7IsolateENSt3__18optionalImEE,
-@@ -4709,7 +4710,8 @@
-         not(windows),
-         not(target_os = "android"),
-         not(target_os = "macos"),
--        not(target_os = "freebsd")
-+        not(target_os = "freebsd"),
-+        not(all(target_os = "linux", target_env = "musl"))
-     ))]
-     keep_symbols!(
-         posix_platform_specific_v8_apis::_ZN2v85Array3NewENS_5LocalINS_7ContextEEEmSt8functionIFNS_10MaybeLocalINS_5ValueEEEvEE,
---- a/scripts/build/flags.ts
-+++ b/scripts/build/flags.ts
-@@ -18,6 +18,17 @@
- import { loadFeatures } from "./trim/features.ts";
- import { ucrtServicingLibDir } from "./winsysroot.ts";
-
-+const configuredPathRemaps = process.env.BUN_BUILD_PATH_REMAPS;
-+const controlledPathRemaps: readonly string[] | undefined =
-+  configuredPathRemaps === undefined ? undefined : JSON.parse(configuredPathRemaps);
-+
-+export const controlledRustPathRemapFlags = controlledPathRemaps?.map(map => `--remap-path-prefix=${map}`);
-+
-+export function rustPathRemapFlags(cfg: Config): readonly string[] {
-+  return controlledRustPathRemapFlags ??
-+    (cfg.ci ? [`--remap-path-prefix=${cfg.cwd}=.`, `--remap-path-prefix=${cfg.vendorDir}=vendor`] : []);
-+}
-+
- function usesSafeStack(c: Pick<Config, "hardened" | "x64" | "abi" | "asan">): boolean {
-   return c.hardened && c.x64 && c.abi === "gnu" && !c.asan;
- }
-@@ -684,15 +695,15 @@
+@@ -691,15 +702,15 @@ export const globalFlags: Flag[] = [
      desc: "IR PGO: optimize with profile data",
    },
-
+ 
 -  // ─── Path remapping (CI reproducibility) ───
 +  // ─── Path remapping ───
    {
@@ -198,19 +116,95 @@
 +    desc: "Remap build paths in source location strings and debug info",
    },
  ];
-
+ 
+@@ -710,6 +721,11 @@ export const globalFlags: Flag[] = [
+ // ═══════════════════════════════════════════════════════════════════════════
+ 
+ export const bunOnlyFlags: Flag[] = [
++  {
++    flag: "-DBUN_STATIC_MUSL=1",
++    when: c => c.linux && c.abi === "musl",
++    desc: "Use statically linked musl signal functions",
++  },
+   {
+     flag: "-DBUN_LOCKED_ENVIRONMENT=1",
+     when: c => c.lockEnvironment,
+@@ -1435,9 +1451,9 @@ export const linkerFlags: Flag[] = [
+     toolchain: true,
+   },
+   {
+-    flag: ["-lstdc++", "-lgcc"],
++    flag: "-static",
+     when: c => c.linux && c.abi === "musl",
+-    desc: "Dynamic C++ runtime on musl (static unavailable)",
++    desc: "Fully static musl executable: musl, libc++, libunwind and compiler-rt",
+     toolchain: true,
+   },
+   {
+@@ -1834,7 +1850,7 @@ export function versionScriptPath(cfg: Pick<Config, "cwd" | "freebsd">): string
+ 
+ /** Whether BunSignalActions.cpp defines functions of libc: on glibc and musl. A sanitizer's run time defines them itself. */
+ export function definesLibcFunctions(cfg: Pick<Config, "linux" | "abi" | "asan">): boolean {
+-  return cfg.linux && cfg.abi !== "android" && !cfg.asan;
++  return cfg.linux && cfg.abi !== "android" && cfg.abi !== "musl" && !cfg.asan;
+ }
+ 
+ /** A second, anonymous version script: the names in it are exported without a version. */
+diff --git a/scripts/build/graph.ts b/scripts/build/graph.ts
+index 0aecabf..0e5dc11 100644
+--- a/scripts/build/graph.ts
++++ b/scripts/build/graph.ts
+@@ -362,6 +362,36 @@ export class Graph {
+   }
+ 
+   /** What the shell is given. */
++  writeNinja(): void {
++    const value = (s: string) => {
++      assert(!/[\r\n]/.test(s), "multiline Ninja value");
++      return s.replaceAll("$", "$$$$");
++    };
++    const path = (s: string) => value(this.rel(s)).replaceAll(" ", "$ ").replaceAll(":", "$:");
++    const list = (items: string[], prefix = "") => items.length ? prefix + items.map(path).join(" ") : "";
++    const lines: string[] = [];
++    for (const [pool, depth] of this.pools) {
++      if (pool !== "console") lines.push("pool " + pool, "  depth = " + depth);
++    }
++    for (const [index, edge] of this.edges.entries()) {
++      const name = edge.rule === "phony" ? "phony" : "edge" + index;
++      if (edge.rule !== "phony") {
++        const rule = this.ruleOf(edge);
++        const stamp = rule.stamp ? " && touch " + quoteForHost(edge.outputs[0]!) : "";
++        lines.push("rule " + name, "  command = " + value(this.commandLine(edge) + stamp),
++          "  description = " + value(this.description(edge)));
++        if (edge.depfile) lines.push("  depfile = " + path(edge.depfile), "  deps = gcc");
++        if (edge.pool) lines.push("  pool = " + edge.pool);
++        if (rule.responseFile) lines.push("  rspfile = $out.rsp", "  rspfile_content = $in_newline");
++      }
++      lines.push("build " + list(edge.outputs) + list(edge.implicitOutputs, " | ") + ": " + name +
++        list(edge.inputs, " ") + list(edge.implicitInputs, " | ") + list(edge.orderOnlyInputs, " || ") +
++        list(edge.validations, " |@ "));
++    }
++    lines.push("default " + list(this.defaults), "");
++    writeIfChanged(resolve(this.buildDir, "build.ninja"), lines.join("\n"));
++  }
++
+   command(edge: Edge): string {
+     return this.expand(edge, this.ruleOf(edge).command, quoteForHost);
+   }
+diff --git a/scripts/build/rust.ts b/scripts/build/rust.ts
+index 3b4480b..7235b14 100644
 --- a/scripts/build/rust.ts
 +++ b/scripts/build/rust.ts
-@@ -38,7 +38,7 @@
+@@ -36,7 +36,7 @@ import { existsSync } from "node:fs";
  import { basename, dirname, join, relative, resolve, sep } from "node:path";
  import type { Abi, Arch, Config, OS } from "./config.ts";
  import { assert } from "./error.ts";
--import { computeCpuTargetFlags, rustLtoInLink, usesIcuOfLinuxSystem } from "./flags.ts";
-+import { computeCpuTargetFlags, rustLtoInLink, rustPathRemapFlags, usesIcuOfLinuxSystem } from "./flags.ts";
- import type { Ninja } from "./ninja.ts";
+-import { computeCpuTargetFlags, rustLtoInLink, usesBranchProtection, usesIcuOfLinuxSystem } from "./flags.ts";
++import { computeCpuTargetFlags, rustLtoInLink, rustPathRemapFlags, usesBranchProtection, usesIcuOfLinuxSystem } from "./flags.ts";
+ import type { Graph } from "./graph.ts";
  import { envify } from "./rust/cargo-env.ts";
  import { emitGeneratedInputsCheck, emitRustPlan, emitRustUnits, registerRustUnitRules } from "./rust/emit.ts";
-@@ -501,11 +501,7 @@
+@@ -501,11 +501,7 @@ export function cargoBuildInvocation(cfg: Config): CargoInvocation {
    // panic locations and the DWARF compilation-dir from every workspace
    // crate and vendored Rust dep (lol-html) embed the absolute checkout
    // path into the release binary (`strings bun | grep $PWD` shows them).
@@ -223,124 +217,47 @@
    // IR PGO, Rust half — mirrors the C++ `-fprofile-generate`/`-fprofile-use`
    // (flags.ts) so the Rust ~half of bun's `.text` participates too (a port-era
    // `bun` is mostly Rust now; instrumenting only C++ would leave most of the
---- a/scripts/build/source.ts
-+++ b/scripts/build/source.ts
-@@ -22,7 +22,7 @@
- import type { Config } from "./config.ts";
- import { assert } from "./error.ts";
- import { computeSourceIdentity, fetchCliPath } from "./fetch-cli.ts";
--import { computeDepFlags, computeTargetLinkFlags } from "./flags.ts";
-+import { computeDepFlags, computeTargetLinkFlags, rustPathRemapFlags } from "./flags.ts";
- import { writeIfChanged } from "./fs.ts";
- import type { Ninja } from "./ninja.ts";
- import { quote, quoteArgs } from "./shell.ts";
-@@ -1091,10 +1091,7 @@
-   // so vendored Rust deps built here (lol-html) don't embed the absolute
-   // checkout path in `file!()`/panic locations/debuginfo either.
-   const rustflags: string[] = [...(spec.rustflags ?? [])];
--  if (cfg.ci) {
--    rustflags.push(`--remap-path-prefix=${cfg.cwd}=.`);
--    rustflags.push(`--remap-path-prefix=${cfg.vendorDir}=vendor`);
--  }
-+  rustflags.push(...rustPathRemapFlags(cfg));
-
-   if (rustflags.length > 0) {
-     // The \x1f encoding is deliberate — see cargo's docs on CARGO_ENCODED_RUSTFLAGS.
+diff --git a/scripts/build/rust/run.ts b/scripts/build/rust/run.ts
+index 5d3a598..2cbf9ea 100644
+--- a/scripts/build/rust/run.ts
++++ b/scripts/build/rust/run.ts
+@@ -177,7 +177,9 @@ function runRustc(unit: RustcUnitManifest): void {
+   // rustc reports on stderr, as JSON lines, its diagnostics and the moment each artifact is written; only a library
+   // writes a metadata artifact.
+   const phases: Phase[] = [];
+-  const child = spawn(unit.rustc, spawnableArgv(unit, argv), {
++  const wrapper = process.env.BUN_BUILD_RUSTC_WRAPPER;
++  const args = spawnableArgv(unit, argv);
++  const child = spawn(wrapper || unit.rustc, wrapper ? [unit.rustc, ...args] : args, {
+     cwd: unit.cwd,
+     env,
+     stdio: ["ignore", "inherit", "pipe"],
+diff --git a/scripts/build/rust/units.ts b/scripts/build/rust/units.ts
+index fa7f870..1234e4c 100644
 --- a/scripts/build/rust/units.ts
 +++ b/scripts/build/rust/units.ts
-@@ -23,6 +23,7 @@
+@@ -25,6 +25,7 @@ import { existsSync, readFileSync } from "node:fs";
  import { dirname, isAbsolute, join, relative } from "node:path";
  import type { Config } from "../config.ts";
  import { assert } from "../error.ts";
 +import { controlledRustPathRemapFlags } from "../flags.ts";
  import { dylibPathVar, envify } from "./cargo-env.ts";
  import type { ManifestLints, MetadataPackage, RustPlan, RustcTargetInfo, UnitGraphUnit } from "./plan.ts";
-
-@@ -533,7 +534,7 @@
-   // RUSTFLAGS position: after everything cargo generates, before build-script cfgs (run.ts appends those).
-   // The plan's rustflags (rust.ts's list): appended to every *target* unit, and handed to build scripts as
-   // CARGO_ENCODED_RUSTFLAGS.
--  if (!isHost) args.push(...plan.plannedWith.rustflags);
-+  args.push(...(isHost ? (controlledRustPathRemapFlags ?? []) : plan.plannedWith.rustflags));
-   if (!isHost && cfg.fuzzilli && /^bun_(aot|sema)(_|$)/.test(unit.crateName)) {
-     args.push(
-       "-Cpasses=sancov-module",
---- a/scripts/build/flags.ts
-+++ b/scripts/build/flags.ts
-@@ -703,6 +703,11 @@
- // ═══════════════════════════════════════════════════════════════════════════
-
- export const bunOnlyFlags: Flag[] = [
-+  {
-+    flag: "-DBUN_STATIC_MUSL=1",
-+    when: c => c.linux && c.abi === "musl",
-+    desc: "Use statically linked musl signal functions",
-+  },
-   {
-     flag: "-DBUN_LOCKED_ENVIRONMENT=1",
-     when: c => c.lockEnvironment,
---- a/src/jsc/bindings/BunSignalActions.cpp
-+++ b/src/jsc/bindings/BunSignalActions.cpp
-@@ -27,7 +27,7 @@
-
- // With glibc and musl the executable defines the functions of libc that set a signal's action or block it, so that a library's
- // call arrives here. A sanitizer's run time defines them itself.
--#if HANDLES_ACCESS_FAULTS_BY_SIGNAL && OS(LINUX) && !OS(ANDROID) && !ASAN_ENABLED
-+#if HANDLES_ACCESS_FAULTS_BY_SIGNAL && OS(LINUX) && !OS(ANDROID) && !ASAN_ENABLED && !defined(BUN_STATIC_MUSL)
- #define DEFINES_SIGNAL_FUNCTIONS_OF_LIBC 1
- #else
- #define DEFINES_SIGNAL_FUNCTIONS_OF_LIBC 0
---- a/scripts/build/flags.ts
-+++ b/scripts/build/flags.ts
-@@ -1822,11 +1822,11 @@
+ 
+@@ -112,7 +113,7 @@ export const asanRustflag = "-Zsanitizer=address";
+ 
+ /** The ASAN runtime can call compiler_builtins before it maps the shadow memory (on aarch64, the outline atomics). */
+ function unitRustflags(plan: RustPlan, unit: RustUnit): string[] {
+-  if (unit.platform === "host") return [];
++  if (unit.platform === "host") return [...(controlledRustPathRemapFlags ?? [])];
+   const { rustflags } = plan.plannedWith;
+   return unit.pkg.name === "compiler_builtins" ? rustflags.filter(flag => flag !== asanRustflag) : rustflags;
  }
-
- /**
-- * Whether BunSignalActions.cpp defines functions of libc: with the ahead-of-time compiler's run time, on glibc and musl.
-+ * Whether BunSignalActions.cpp defines functions of libc: with the ahead-of-time compiler's run time, on glibc.
-  * A sanitizer's run time defines them itself.
-  */
- export function definesLibcFunctions(cfg: Pick<Config, "aot" | "linux" | "abi" | "asan">): boolean {
--  return cfg.aot && cfg.linux && cfg.abi !== "android" && !cfg.asan;
-+  return cfg.aot && cfg.linux && cfg.abi !== "android" && cfg.abi !== "musl" && !cfg.asan;
- }
-
- /** A second, anonymous version script: the names in it are exported without a version. */
---- a/scripts/build.ts
-+++ b/scripts/build.ts
-@@ -93,5 +93,9 @@
-     }
-     const tool = spawnSync(ninjaIfPresent(cfg), ["-C", cfg.buildDir, "-t", ...args.ninjaTool], { stdio: "inherit" });
-     if (tool.error) throw new BuildError(`Failed to run ninja`, { cause: tool.error });
-+    if (tool.signal) {
-+      process.kill(process.pid, tool.signal);
-+      return;
-+    }
-     process.exit(tool.status ?? 1);
-   }
-@@ -154,5 +158,9 @@
-     if (args.configureOnly) return;
-     const ninja = spawnSync(result.ninja, ninjaArgv(result.cfg), { stdio: "inherit" });
-     if (ninja.error) throw new BuildError("Failed to run ninja", { cause: ninja.error });
-+    if (ninja.signal) {
-+      process.kill(process.pid, ninja.signal);
-+      return;
-+    }
-     process.exit(ninja.status ?? 1);
-   }
-@@ -276,5 +284,9 @@
-         if (ninja.stdout) process.stderr.write(ninja.stdout);
-         if (ninja.stderr) process.stderr.write(ninja.stderr);
-       }
-+      if (ninja.signal) {
-+        process.kill(process.pid, ninja.signal);
-+        return;
-+      }
-       process.exit(ninja.status ?? 1);
-     }
+diff --git a/scripts/build/tools.ts b/scripts/build/tools.ts
+index 2383ea9..fcd5cc7 100644
 --- a/scripts/build/tools.ts
 +++ b/scripts/build/tools.ts
-@@ -647,10 +647,8 @@
+@@ -651,10 +651,8 @@ export function resolveLlvmToolchain(
    // dsymutil: required on darwin; optional elsewhere (needed only when
    // cross-compiling a darwin release from a non-darwin host).
    let dsymutil: string | undefined;
@@ -351,16 +268,80 @@
 +  if (os !== "windows" && process.env.BUN_BUILD_SEPARATE_DSYM !== "off") {
 +    dsymutil = findLlvmTool("dsymutil", paths, os, { checkVersion: false, required: os === "darwin" })?.path;
    }
-
+ 
    // rc: windows targets only (the final link embeds windows-app-info.res).
---- a/scripts/build/bun.ts
-+++ b/scripts/build/bun.ts
-@@ -594,7 +594,7 @@
-     // bundle. dsymutil reads DWARF from bun-profile, writes
-     // bun-profile.dSYM. The input exe is never stripped in-place (strip
-     // writes a new file via -o), so the read is safe.
--    if (cfg.darwin) dsym = emitDsymutil(n, cfg, exe, exeName, strippedExe);
-+    if (cfg.darwin && cfg.dsymutil !== undefined) dsym = emitDsymutil(n, cfg, exe, exeName, strippedExe);
-   }
-
-   // `bun` phony — only when strip didn't produce a literal file named
+@@ -675,8 +673,13 @@ export function resolveLlvmToolchain(
+ 
+   const { rustLlvmVersion, rustSysroot, rustHostTriple } = probeRustToolchain(os);
+ 
+-  // ccache: optional. If found, used as compiler launcher.
+-  const ccache = findTool({ names: ["ccache"], required: false })?.path;
++  // ccache: optional. If found, used as compiler launcher. A controlled build can
++  // select one explicitly or disable the incidental host probe with "off".
++  const ccacheOverride = process.env.BUN_BUILD_CCACHE;
++  const ccache =
++    ccacheOverride === "off"
++      ? undefined
++      : (ccacheOverride ?? findTool({ names: ["ccache"], required: false })?.path);
+ 
+   // These are definitely defined at this point (required=true throws otherwise),
+   // but TS can't see through that, so assert.
+diff --git a/src/jsc/bindings/BunSignalActions.cpp b/src/jsc/bindings/BunSignalActions.cpp
+index 115a2d4..3f2e9e5 100644
+--- a/src/jsc/bindings/BunSignalActions.cpp
++++ b/src/jsc/bindings/BunSignalActions.cpp
+@@ -27,7 +27,7 @@
+ 
+ // With glibc and musl the executable defines the functions of libc that set a signal's action or block it, so that a library's
+ // call arrives here. A sanitizer's run time defines them itself.
+-#if HANDLES_ACCESS_FAULTS_BY_SIGNAL && OS(LINUX) && !OS(ANDROID) && !ASAN_ENABLED
++#if HANDLES_ACCESS_FAULTS_BY_SIGNAL && OS(LINUX) && !OS(ANDROID) && !ASAN_ENABLED && !defined(BUN_STATIC_MUSL)
+ #define DEFINES_SIGNAL_FUNCTIONS_OF_LIBC 1
+ #else
+ #define DEFINES_SIGNAL_FUNCTIONS_OF_LIBC 0
+diff --git a/src/runtime/napi/napi_body.rs b/src/runtime/napi/napi_body.rs
+index 74e0265..8e660af 100644
+--- a/src/runtime/napi/napi_body.rs
++++ b/src/runtime/napi/napi_body.rs
+@@ -4023,10 +4023,10 @@ mod posix_platform_specific_v8_apis {
+         -> *mut c_void;
+     }
+ }
+-#[cfg(all(not(windows), target_os = "freebsd"))]
++#[cfg(any(target_os = "freebsd", all(target_os = "linux", target_env = "musl")))]
+ mod posix_platform_specific_v8_apis {
+     use core::ffi::c_void;
+-    // FreeBSD's base libc++ uses the same `std::__1::` inline namespace as Apple's,
++    // The controlled musl toolchain and FreeBSD use libc++ with the same `std::__1::` inline namespace as Apple's,
+     // but uint64_t/int64_t are `unsigned long`/`long` (m/l) like Linux, not `long long` (y/x).
+     unsafe extern "C" {
+         pub(super) fn _ZN2v85Array3NewENS_5LocalINS_7ContextEEEmNSt3__18functionIFNS_10MaybeLocalINS_5ValueEEEvEEE()
+@@ -4042,7 +4042,8 @@ mod posix_platform_specific_v8_apis {
+     not(windows),
+     not(target_os = "android"),
+     not(target_os = "macos"),
+-    not(target_os = "freebsd")
++    not(target_os = "freebsd"),
++    not(all(target_os = "linux", target_env = "musl"))
+ ))]
+ mod posix_platform_specific_v8_apis {
+     use core::ffi::c_void;
+@@ -4702,7 +4703,7 @@ pub(crate) fn fix_dead_code_elimination() {
+         posix_platform_specific_v8_apis::_ZN2v86BigInt3NewEPNS_7IsolateEx,
+         posix_platform_specific_v8_apis::_ZN2v812HeapProfiler25StartSamplingHeapProfilerEyiNS0_13SamplingFlagsE,
+     );
+-    #[cfg(all(not(windows), target_os = "freebsd"))]
++    #[cfg(any(target_os = "freebsd", all(target_os = "linux", target_env = "musl")))]
+     keep_symbols!(
+         posix_platform_specific_v8_apis::_ZN2v85Array3NewENS_5LocalINS_7ContextEEEmNSt3__18functionIFNS_10MaybeLocalINS_5ValueEEEvEEE,
+         posix_platform_specific_v8_apis::_ZN2v811CpuProfiler13CollectSampleEPNS_7IsolateENSt3__18optionalImEE,
+@@ -4713,7 +4714,8 @@ pub(crate) fn fix_dead_code_elimination() {
+         not(windows),
+         not(target_os = "android"),
+         not(target_os = "macos"),
+-        not(target_os = "freebsd")
++        not(target_os = "freebsd"),
++        not(all(target_os = "linux", target_env = "musl"))
+     ))]
+     keep_symbols!(
+         posix_platform_specific_v8_apis::_ZN2v85Array3NewENS_5LocalINS_7ContextEEEmSt8functionIFNS_10MaybeLocalINS_5ValueEEEvEE,

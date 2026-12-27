@@ -41,7 +41,8 @@ export proc package(
   let prepared = if let chosen = prepared_override { chosen } else { bunbuild_lib.prepare_build(root, triple, "off")? }
   let source = prepared.language.source
   let build_dir = prepared.build_dir
-  let record_path = root / ".work" / "build-record" / f"{triple}.json"
+  let key = product_lib.build_key(triple)?
+  let record_path = root / ".work" / "build-record" / f"{key}.json"
   let record = match common.read_json(record_path) {
     Ok(value) => value
     Err(failure) => {
@@ -66,13 +67,13 @@ export proc package(
   if (fields.get("target") ?? null) != triple {
     return Err(error.failure("built Bun target does not match; rebuild first"))
   }
-  let stage = root / ".work" / "package" / triple / "stage"
+  let stage = root / ".work" / "package" / key / "stage"
   let install_root = stage_product(source, build_dir, stage)?
   if (fields.get("sha256") ?? null) != hashing.sha256_file(install_root / "bin" / "bun")? {
     return Err(error.failure("built Bun executable does not match successful build; rebuild first"))
   }
   let facts = product_lib.upstream_facts(root)?
-  let dist = root / "dist" / triple
+  let dist = root / "dist" / key
   dist.mkdir(parents: true)?
   let archive = dist / product_lib.archive_name(facts.version, triple)?
   let _ = release_assets.create_archive(install_root, archive, mtime: 0, prefix: product_lib.INSTALL_DIRNAME)?

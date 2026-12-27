@@ -102,7 +102,10 @@ export proc prepare_nodejs_headers(
   let version = "26.12.1"
   let destination = cache_dir / f"nodejs-headers-{version}"
   let stamp = destination / ".identity"
-  if common.is_file(stamp) and (stamp.read_text() ?? "") == version + "\n" {
+  let checksum = destination / ".sha256"
+  let digest = hashing.sha256_file(archive)?
+  if common.is_file(stamp) and (stamp.read_text() ?? "") == version + "\n" and
+     common.is_file(checksum) and (checksum.read_text() ?? "") == digest + "\n" {
     return Ok(destination)
   }
   if (destination.exists() ?? false) or (destination.is_symlink() ?? false) {
@@ -118,6 +121,7 @@ export proc prepare_nodejs_headers(
   if !common.is_file(destination / "include" / "node" / "node_api.h") {
     return Err(error.failure(f"Node.js headers lack node_api.h: {destination}"))
   }
+  checksum.write(digest + "\n")?
   stamp.write(version + "\n")?
   Ok(destination)
 }
@@ -284,7 +288,7 @@ export proc prepare_build(root: Path, triple: Str, cache: Str = "off") -> Result
   }
   let source = language.source
   let build_root = source / "build"
-  let cache_dir = root / ".work" / "build-cache" / triple
+  let cache_dir = root / ".work" / "build-cache" / product_lib.build_key(triple)?
   let nodejs = prepare_nodejs_headers(root, triple, inputs, cache_dir)?
   var icu: Path? = null
   if triple.ends_with("linux-musl") {
@@ -362,7 +366,7 @@ proc sort_remaps(remaps: List[Remap]) -> List[Remap] {
 
 ## The kache environment for one target's isolated cache.
 export proc kache_environment(root: Path, triple: Str, kache: Path) -> Result[Map[Str], Error] {
-  let state = root / ".work" / "kache" / triple
+  let state = root / ".work" / "kache" / product_lib.build_key(triple)?
   let config = state / "config.toml"
   config.parent().mkdir(parents: true)?
   config.write("")?
@@ -489,7 +493,7 @@ export proc driver_args(bun: Path, triple: Str, build_dir: Path, cache_dir: Path
     args += [f"--abi={abi}"]
   }
   if triple.starts_with("x86_64-") {
-    args += ["--baseline=off"]
+    args += [if product_lib.portable(triple)? { "--baseline=on" } else { "--baseline=off" }]
   }
   if triple.ends_with("apple-darwin") {
     args += [f"--osxDeploymentTarget={toolchain_lib.MACOS_DEPLOYMENT_TARGET}"]
@@ -602,7 +606,7 @@ export proc build(
   prepared_override: Prepared? = null,
   logger: RunLoggedCallback? = null,
 ) -> Result[Built, Error] {
-  let record_path = root / ".work" / "build-record" / f"{triple}.json"
+  let record_path = root / ".work" / "build-record" / f"{product_lib.build_key(triple)?}.json"
   record_path.remove(missing_ok: true)?
   let identity = match release_lib.build_identity(root) {
     Ok(value) => value
@@ -616,6 +620,9 @@ export proc build(
   let cache_dir = prepared.cache_dir
   let args = driver_args(bun, triple, build_dir, cache_dir)? + [f"-j{jobs}"]
   let env = configured.env
+  # Bun substitutes plan.json for the Rust libraries until a second graph sees the completed plan.
+  let plan = offline_wrap(args + ["--target=rust-plan"], triple)?
+  let _ = execute_logged(plan, source, env, build_dir / "rust-plan.log", logger)?
   var result = process_lib.RunResult(code: 0, stdout: bytes.from_text(""), stderr: bytes.from_text(""), timed_out: false)
   if prepared.kache == null {
     result = execute_logged(offline_wrap(args, triple)?, source, env, build_dir / "build.log", logger)?
