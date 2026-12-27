@@ -27,8 +27,29 @@ export const RELEASE_DIRNAME = "release"
 ## The pinned upstream Bun identity.
 export type UpstreamFacts = {revision: Str, version: Str, webkit_revision: Str}
 
-## The C flags for one target's fleet CPU floor.
+## Whether this build uses dynamic musl and the plain x86-64 CPU floor.
+export proc portable_profile() -> Result[Bool, Error] {
+  let profile = env.get_or("BUN_BUILD_PROFILE", "fleet")?
+  if profile == "fleet" { return Ok(false) }
+  if profile == "portable" { return Ok(true) }
+  Err(error.failure(f"unsupported Bun profile {profile}"))
+}
+
+## Select the portable ABI only for its supported native target.
+export proc portable(triple: Str) -> Result[Bool, Error] {
+  if !portable_profile()? { return Ok(false) }
+  if triple == "x86_64-unknown-linux-musl" { return Ok(true) }
+  Err(error.failure(f"unsupported portable Bun target {triple}"))
+}
+
+## Keep generated code, build records and products separate across CPU floors.
+export proc build_key(triple: Str) -> Result[Str, Error] {
+  Ok(if portable(triple)? { f"portable-{triple}" } else { triple })
+}
+
+## The C flags for one target's CPU floor.
 export proc cflags(triple: Str) -> Result[List[Str], Error] {
+  if portable(triple)? { return Ok(["-march=x86-64"]) }
   if triple not in CFLAGS {
     return Err(error.failure(f"no CPU floor for {triple}"))
   }
@@ -37,6 +58,7 @@ export proc cflags(triple: Str) -> Result[List[Str], Error] {
 
 ## The Rust flags for one target's fleet CPU floor.
 export proc rustflags(triple: Str) -> Result[List[Str], Error] {
+  if portable(triple)? { return Ok(["-C", "target-cpu=x86-64"]) }
   if triple not in RUSTFLAGS {
     return Err(error.failure(f"no CPU floor for {triple}"))
   }
@@ -90,7 +112,8 @@ export proc upstream_facts(root: Path) -> Result[UpstreamFacts, Error] {
   if webkit.byte_len() != 40 {
     return Err(error.failure(f"invalid upstream WebKit revision: {webkit}"))
   }
-  Ok(UpstreamFacts(revision:, version:, webkit_revision: webkit))
+  let portable_build = portable_profile()?
+  Ok(UpstreamFacts(revision:, version: if portable_build { f"{version}-portable" } else { version }, webkit_revision: webkit))
 }
 
 ## The release archive name for one target.

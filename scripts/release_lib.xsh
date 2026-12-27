@@ -58,6 +58,7 @@ export proc candidate_inputs(root: Path) -> Result[List[Path], Error] {
 ## The immutable identity of the locked input candidate.
 export proc candidate_identity(root: Path) -> Result[Str, Error] {
   var chunks: List[Bytes] = []
+  if product_lib.portable_profile()? { chunks += [bytes.from_text("portable-x86_64-dynamic-musl\n")] }
   for path in candidate_inputs(root)? {
     let relative = path.relative_to(root).display()
     let digest = hashing.sha256_file(path)?
@@ -258,7 +259,15 @@ export proc assemble(root: Path, triples: List[Str]) -> Result[Path, Error] {
   if triples.len() == 0 {
     return Err(error.failure("no targets to assemble"))
   }
-  let destination = root / "dist" / product_lib.RELEASE_DIRNAME
+  let portable = product_lib.portable_profile()?
+  if portable and triples != ["x86_64-unknown-linux-musl"] {
+    return Err(error.failure("portable assembly requires only x86_64-unknown-linux-musl"))
+  }
+  let directory = if portable {
+    let revision = build_identity(root)?.get("build_repository_revision")?.require(Str)?
+    f"portable-{revision}"
+  } else { product_lib.RELEASE_DIRNAME }
+  let destination = root / "dist" / directory
   if (destination.is_symlink() ?? false) or ((destination.exists() ?? false) and !(destination.is_dir() ?? false)) {
     return Err(error.failure(f"refusing to replace {destination}"))
   }
@@ -267,7 +276,7 @@ export proc assemble(root: Path, triples: List[Str]) -> Result[Path, Error] {
   }
   destination.mkdir(parents: true)?
   for triple in triples {
-    let checked = check_archive(root / "dist" / triple, triple)?
+    let checked = check_archive(root / "dist" / product_lib.build_key(triple)?, triple)?
     let _ = fs.copy_file(checked.archive, destination / checked.archive.name(), overwrite: true)?
     let _ = fs.copy_file(checked.manifest_path, destination / checked.manifest_path.name(), overwrite: true)?
   }

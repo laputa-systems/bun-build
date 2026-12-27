@@ -34,7 +34,8 @@ export proc verify(
   qualifier: QualifyCallback? = null,
 ) -> Result[Map[Any], Error] {
   let facts = product_lib.upstream_facts(root)?
-  let directory = if dist != null { dist ?? root } else { root / "dist" / triple }
+  let key = product_lib.build_key(triple)?
+  let directory = if dist != null { dist ?? root } else { root / "dist" / key }
   let checksums = directory / release_assets.CHECKSUMS_NAME
   if (checksums.exists() ?? false) or (checksums.is_symlink() ?? false) {
     match release_assets.verify_sha256sums(directory) {
@@ -64,7 +65,7 @@ export proc verify(
     Err(failure) => { return Err(error.failure(failure.message)) }
   }
   let archive_sha256 = hashing.sha256_file(archive)?
-  let verification_root = root / ".work" / "verify" / triple
+  let verification_root = root / ".work" / "verify" / key
   let extraction = verification_root / "extracted"
   safe_extract_archive(archive, extraction)?
   let executable = extraction / product_lib.INSTALL_DIRNAME / "bin" / "bun"

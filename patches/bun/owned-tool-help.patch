@@ -1,6 +1,6 @@
 --- a/src/runtime/cli/mod.rs
 +++ b/src/runtime/cli/mod.rs
-@@ -540,8 +540,9 @@ pub(crate) mod help_command {
+@@ -543,8 +543,9 @@
                  }
                  pretty!(
                      "\nLearn more about Bun:            <magenta>https://bun.com/docs<r>\n\
@@ -11,7 +11,7 @@
              }
              Reason::InvalidCommand => {
                  print_cli_helptext!(
-@@ -2354,6 +2355,16 @@ Full documentation is available at <magenta>https://bun.com/docs/lint<r>
+@@ -2377,6 +2378,16 @@
  }
  pub(crate) use command as Command;
  
@@ -28,22 +28,22 @@
  // NOT `#[cold]` — `bun --version` is the most-benchmarked startup path, and
  // `#[cold]` relocates the body to `.text.unlikely` ~40 MB past the
  // startup.order cluster. The symbol is listed in src/startup.order instead.
-@@ -2366,6 +2377,9 @@ pub(crate) fn print_version_and_exit() -> ! {
-     // `\n` is baked into the constant) → one syscall.
+@@ -2384,6 +2395,9 @@
+     // One `write_all` (the `\n` is baked into the constant) → one syscall.
      let w = Output::writer();
-     let _ = w.write_all(Global::package_json_version_nl.as_bytes());
+     w.write_all(Global::package_json_version_nl.as_bytes());
 +    if Output::is_stdout_tty() {
-+        let _ = w.write_all(OWNED_TOOL_FOOTER);
++        w.write_all(OWNED_TOOL_FOOTER);
 +    }
      Output::flush();
      Global::exit(0);
  }
-@@ -2376,6 +2390,9 @@ pub(crate) fn print_revision_and_exit() -> ! {
+@@ -2393,6 +2407,9 @@
      let w = Output::writer();
-     let _ = w.write_all(Global::package_json_version_with_revision.as_bytes());
-     let _ = w.write_all(b"\n");
+     w.write_all(Global::package_json_version_with_revision.as_bytes());
+     w.write_all(b"\n");
 +    if Output::is_stdout_tty() {
-+        let _ = w.write_all(OWNED_TOOL_FOOTER);
++        w.write_all(OWNED_TOOL_FOOTER);
 +    }
      Output::flush();
      Global::exit(0);

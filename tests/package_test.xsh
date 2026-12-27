@@ -9,9 +9,9 @@ use support
 test upstream_facts_match_the_fixed_candidate {
   let root = support.repo_root()?
   let facts = product_lib.upstream_facts(root)?
-  assert facts.revision == "eb788fcfeac80f6e701a25086672237775e02fe3", facts.revision
-  assert facts.version == "1.4.6-dev.eb788fcf", facts.version
-  assert facts.webkit_revision == "0a29185701b5388b499ea9112f5003a3549e3423", facts.webkit_revision
+  assert facts.revision == "9749a871ac9f4fec0bc51eea60116890314e5e37", facts.revision
+  assert facts.version == "1.5.0-dev.9749a871", facts.version
+  assert facts.webkit_revision == "98ba5155977261a0fdb17431816ab17b7fff031b", facts.webkit_revision
 }
 
 test stage_contains_executable_license_and_no_build_paths { |ctx|

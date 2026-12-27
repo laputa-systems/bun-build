@@ -537,7 +537,7 @@ test bun_driver_propagates_executor_and_process_group_interrupts { |ctx|
   let patch_text = (repo / "patches" / "bun" / "controlled-ninja.patch").read_text()?
   let file_header = "--- a/scripts/build.ts\n"
   let after_header = patch_text.split(separator: file_header, maxsplit: 1)[1]
-  var section = after_header.split(separator: "\n--- a/", maxsplit: 1)[0]
+  var section = after_header.split(separator: "\ndiff --git ", maxsplit: 1)[0]
   while section.ends_with("\n") {
     section = section.byte_slice(0, length: section.byte_len() - 1)
   }
@@ -545,11 +545,11 @@ test bun_driver_propagates_executor_and_process_group_interrupts { |ctx|
   let applied = process_lib.run_capture(["patch", "-p1"], cwd: source_dir, stdin: bytes.from_text(driver_patch))?
   assert applied.code == 0, applied.stderr.decode_lossy()
   let driver_source = (source_dir / "scripts" / "build.ts").read_text()?
-  let start_marker = "    if (ninja.status !== 0) {"
-  let end_marker = "\n\n    if (args.timings)"
+  let start_marker = "        if (child.error) throw child.error;"
+  let end_marker = "\n        return;"
   let after_start = driver_source.split(separator: start_marker, maxsplit: 1)[1]
   let branch_body = after_start.split(separator: end_marker, maxsplit: 1)[0]
-  let branch = "if (ninja.status !== 0) {" + branch_body
+  let branch = start_marker + branch_body
   let bun = toolchain_lib.prepare_bootstrap_bun(repo, setup.triple, inputs)?
   for mode in ["executor", "group"] {
     let kill_line = if mode == "executor" { r"""kill -INT "$PPID" """ } else { "kill -INT 0" }
@@ -560,8 +560,7 @@ test bun_driver_propagates_executor_and_process_group_interrupts { |ctx|
       (directory / "interrupt.sh").write(interrupt_script(kill_line))?
       (directory / "driver.ts").write(
         "import { spawnSync } from 'node:child_process';\n"
-        + "const ninja = spawnSync(process.argv[2], [], { stdio: 'inherit' });\n"
-        + "const quiet = false;\n"
+        + "const child = spawnSync(process.argv[2], [], { stdio: 'inherit' });\n"
         + f"function finish() {{ {branch} }}\n"
         + "finish();\n")?
       let argv: List[Any] = [bun, "driver.ts", item.executable]

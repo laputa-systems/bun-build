@@ -88,6 +88,23 @@ test linux_must_be_fully_static_with_a_non_executable_stack {
   }
 }
 
+test portable_bun_loads_native_modules_with_only_musl {
+  let triple = "x86_64-unknown-linux-musl"
+  var facts = good_facts(triple)
+  assert qualify_lib.binary_failures(triple, facts, portable: true).len() == 2
+  facts = facts.set("interpreter", "/lib/ld-musl-x86_64.so.1")
+  facts = facts.set("dependencies", any_list(["libc.musl-x86_64.so.1"]))
+  assert qualify_lib.binary_failures(triple, facts, portable: true) == []
+  assert qualify_lib.binary_failures(triple, facts).len() == 2
+  facts = facts.set("dependencies", any_list(["libc.musl-x86_64.so.1", "libfoo.so"]))
+  assert qualify_lib.binary_failures(triple, facts, portable: true).len() == 1
+  var native: List[Str] = []
+  for check in qualify_lib.functional_checks("1.5.0", support.repeated("0", 40), triple, portable: true) {
+    if check.name in ["napi", "ffi"] and check.succeeds { native += [check.name] }
+  }
+  assert native == ["napi", "ffi"]
+}
+
 test linux_static_executables_need_not_be_position_independent {
   var facts = good_facts("x86_64-unknown-linux-musl")
   facts = facts.set("pie", false)
