@@ -1,0 +1,22 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/bun-build",
+    "id": "BUN-3"
+  },
+  "title": "Qualify the portable build on Penryn and Alpine desktops",
+  "priority": "P2",
+  "state": "open",
+  "problem": "The portable x86-64 musl build is for older CPUs such as the ThinkPad X200, and opencode-build uses it. docs/roadmap.md requires Penryn and Alpine desktop evidence before the usr installer changes, and records none.",
+  "recommendation": "Run the published portable-64879fc archive. qemu-x86_64 -cpu Penryn finds illegal instructions but does not replace the hardware run.",
+  "done_when": [
+    "The portable archive passes product qualification on a Penryn CPU.",
+    "The archive runs OpenCode on an Alpine desktop.",
+    "docs/roadmap.md records the archive digest and both hosts."
+  ],
+  "scope": [
+    "README.md",
+    "docs/roadmap.md"
+  ]
+}

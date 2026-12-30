@@ -1,0 +1,23 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/bun-build",
+    "id": "BUN-1"
+  },
+  "title": "Finish the Kache equivalence proof (B4)",
+  "priority": "P2",
+  "state": "open",
+  "problem": "The Kache mutation probes and checkout-local restores passed on Darwin. Full package equivalence between cache-off, cold and warm builds is open, and so is restoring C++ output in another checkout. The owner limited this work on 2026-12-16 to what the existing distribution or shared cache correctness needs.",
+  "recommendation": "Run acceptance item 3 in docs/roadmap.md on the locked Bun 1.5.0 inputs. Fix a cache defect in kache, not here.",
+  "done_when": [
+    "make test CASE=cache passes on a native target with ordinary C, C++ and Rust hits.",
+    "The cold, warm and cache-off archives match, or each difference is explained.",
+    "A second checkout restores C++ output from the same store."
+  ],
+  "scope": [
+    "scripts/cachecheck_lib.xsh",
+    "tests/cachecheck_test.xsh",
+    "docs/roadmap.md"
+  ]
+}
