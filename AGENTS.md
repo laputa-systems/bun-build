@@ -6,8 +6,8 @@ release-ready Bun archives for `x86_64-unknown-linux-musl`,
 product qualification, packaging and release assembly. Target qualification
 is in progress.
 
-The roadmap, [docs/roadmap.md](docs/roadmap.md), holds all current and future
-work; its Status is the resume point.
+Open work is in [work/tickets](work/tickets). The [roadmap](docs/roadmap.md)
+holds evidence, acceptance procedures and scope.
 
 ## Commands
 
